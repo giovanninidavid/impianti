@@ -1,5 +1,5 @@
 /* Cache per l'uso senza connessione. Cambia VERSIONE a ogni rilascio. */
-const VERSIONE = 'impianti-v2';
+const VERSIONE = 'impianti-v3';
 const APP = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon.svg', 'icons/logo-scuro.svg'];
 const ESTERNI = ['https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'];
 

@@ -26,6 +26,7 @@ header h1{font-size:clamp(20px,2.4vw,28px);line-height:1.05;margin:0 12px 0 0;fo
 header input{background:transparent;color:inherit;border:1px solid color-mix(in srgb,var(--bg) 35%,transparent);border-radius:8px;padding:8px 10px;font:inherit;font-size:16px;min-height:44px;width:min(220px,100%)}
 header .sp{flex:1}
 header .logo{height:40px;width:auto;display:block}
+header .appico{height:44px;width:44px;border-radius:10px;display:block;flex:none;box-shadow:0 0 0 1px rgba(255,255,255,.28)}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) header .logo{filter:invert(1) hue-rotate(180deg)}}
 :root[data-theme=dark] header .logo{filter:invert(1) hue-rotate(180deg)}
 header .tb{background:transparent;color:var(--bg);border-color:color-mix(in srgb,var(--bg) 35%,transparent)}
@@ -100,7 +101,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--ink)}
 </head>
 <body>
 <header>
-  <img class="logo" src="icons/logo-scuro.svg" alt="Giovannini Engineering Software" height="40"><h1>Progetto impianti</h1>
+  <img class="logo" src="icons/logo-scuro.svg" alt="Giovannini Engineering Software" height="40"><img class="appico" src="icons/icon.svg" alt="" width="44" height="44"><h1>Progetto impianti</h1>
   <div class="seg mode" role="group" aria-label="Sezione"><button data-mode="term">Riscaldamento</button><button data-mode="el">Elettrico</button></div>
   <input id="pname" aria-label="Nome progetto" placeholder="Nome progetto">
   <span class="sp"></span>
@@ -218,7 +219,7 @@ function migrate(v){
  if(!v.units){v.units=[{id:'u1',name:'Unità 1',coll:v.coll||null}];v.rooms.forEach(r=>r.unit='u1')}
  delete v.coll;if(!v.act||!v.units.some(u=>u.id===v.act))v.act=v.units[0].id;
  v.p.pav={...JSON.parse(JSON.stringify(PDEF)),...v.p.pav};if(!TUBI.some(t=>t.n===v.p.pav.tubo))v.p.pav.tubo='17×2';if(!v.p.pav.p10){v.p.pav.p10=true;v.p.pav.tmin=.1;v.p.pav.tmaxp=.1}
- v.rooms.forEach(r=>{if(!v.units.some(u=>u.id===r.unit))r.unit=v.units[0].id});return v}
+ if(!v.cart)v.cart={};v.rooms.forEach(r=>{if(!v.units.some(u=>u.id===r.unit))r.unit=v.units[0].id});return v}
 function load(){
  try{const v=window.claude?.hot?.data; if(v&&v.rooms) return migrate(v);}catch(e){}
  try{const t=localStorage.getItem(KEY); if(t){const v=JSON.parse(t); if(v&&v.rooms) return migrate(v);}}catch(e){}
@@ -816,7 +817,7 @@ function updateEl(){
  <h2>Distinta frutti</h2>
  <div class="scroll"><table><thead><tr><th>Componente</th>${many?units.filter(x=>x.rs.length).map(x=>`<th>${esc(x.u.name)}</th>`).join(''):''}<th>Totale</th></tr></thead><tbody>${EL.filter(e=>call[e.t]).map(e=>`<tr><td><span style="display:inline-flex;align-items:center;gap:6px">${miniIcon(e.t)}${e.n}</span></td>${many?units.filter(x=>x.rs.length).map(x=>`<td>${cnt(x.its)[e.t]||0}</td>`).join(''):''}<td><b>${call[e.t]}</b></td></tr>`).join('')}
  <tr><td>Scatole da incasso a 3 moduli (stima)</td>${many?units.filter(x=>x.rs.length).map(()=>'<td></td>').join(''):''}<td><b>${wallN}</b></td></tr></tbody></table></div>
- <h2>Esporta</h2><div class="row"><button class="tb pri" id="xPdf">Tavola PDF</button><button class="tb pri" id="xDxf">Tavola DXF</button><button class="tb" id="xPng">PNG</button><button class="tb" id="xSvg">SVG</button><button class="tb" id="xCsv">Distinta CSV</button><button class="tb" id="xCopy">Copia distinta</button></div>
+ <h2>Esporta</h2><details class="cart" ${S.cart&&(S.cart.comm||S.cart.ogg)?'':'open'} style="margin:6px 0 10px"><summary style="cursor:pointer;font-weight:600;min-height:36px">Cartiglio della tavola</summary><div class="g2">${[['comm','Committente'],['ogg','Oggetto / progetto'],['ubic','Ubicazione'],['prog','Progettista'],['tav','Tavola n°'],['data','Data']].map(([k,l])=>`<label>${l}<input data-cart="${k}" value="${esc((S.cart||{})[k]||'')}" placeholder="${k==='data'?new Date().toLocaleDateString('it-IT'):k==='tav'?'IT.01':k==='ogg'?esc(S.name||''):''}"></label>`).join('')}</div></details><div class="row"><button class="tb pri" id="xPdf">Tavola PDF</button><button class="tb pri" id="xDxf">Tavola DXF</button><button class="tb" id="xPng">PNG</button><button class="tb" id="xSvg">SVG</button><button class="tb" id="xCsv">Distinta CSV</button><button class="tb" id="xCopy">Copia distinta</button></div>
  <p class="note">Dotazioni secondo CEI 64-8 Parte 3 cap. 37, valori inseriti come riferimento: il progetto va firmato da un professionista abilitato (DM 37/08).</p>`;
 }
 function csvEl(){const {rows}=CE,ok=rows.filter(o=>!o.skip);const H=['Unità','Locale','Tipo','Superficie m2','Prese','Prese richieste','Luci','Luci richieste','TV','TV richieste',...EL.map(e=>e.n)];
@@ -872,6 +873,11 @@ async function readL10Pdf(f){
    if(!(cond.h>0)&&/altezza (?:netta )?media|altezza netta/i.test(l.s)){const v=firstNum(l.toks);if(v>2&&v<6)cond.h=v}
    if(!cond.com){const m=l.s.match(/^comune\s+di\s*:?\s*([^,;(]+)/i);if(m)cond.com=m[1].trim()}if(!cond.prov){const m=l.s.match(/^provincia\s+di\s*:?\s*([^,;(]+)/i);if(m)cond.prov=m[1].trim()}
    if(!cond.gg){const m=l.s.match(/gradi\s*giorno[^\d]*(\d[\d.´']*)/i);if(m)cond.gg=parseNum(m[1])}if(!cond.zona){const m=l.s.match(/zona climatica\s*:?\s*([A-F])\b/i);if(m)cond.zona=m[1].toUpperCase()}}
+  /* dati del cartiglio: committente, oggetto, ubicazione, progettista (frontespizio della relazione) */
+  {const LAB=/^(committente|committenza|richiedente|propriet[aà]|ditta|oggetto|progetto|lavori|intervento|ubicazione|indirizzo|sito in|localit[aà]|progettista|tecnico|redatto da)\b[^:]{0,25}:\s*(.*)$/i,map={committente:'comm',committenza:'comm',richiedente:'comm','proprietà':'comm','proprieta':'comm',ditta:'comm',oggetto:'ogg',progetto:'ogg',lavori:'ogg',intervento:'ogg',ubicazione:'ubic',indirizzo:'ubic','sito in':'ubic','località':'ubic','localita':'ubic',progettista:'prog',tecnico:'prog','redatto da':'prog'};
+   const fl=lines.filter(l=>l.pg<=3);for(let i=0;i<fl.length;i++){const m=fl[i].s.match(LAB);if(!m)continue;const k=map[m[1].toLowerCase()];if(!k||cond[k])continue;
+    let v=m[2].trim();if(!v)for(let j=i+1;j<Math.min(fl.length,i+4)&&!LAB.test(fl[j].s)&&!/termus|copyright|scheda|software/i.test(fl[j].s)&&fl[j].pg===fl[i].pg;j++)v+=(v?' ':'')+fl[j].s.trim();
+    v=v.replace(/^[-–—\s.]+$/,'').trim();if(v&&v.length<160&&!/\d+[.,]\d+\s*(m2|m²|kw|w)\b/i.test(v))cond[k]=v}}
   const tit=s=>s.toLowerCase().replace(/(^|[\s'-])\S/g,c=>c.toUpperCase());if(cond.com)cond.com=tit(cond.com);if(cond.prov)cond.prov=tit(cond.prov);
   /* 1) schede dei vani: «Descrizione vano: …» seguito da carico di progetto, θi, area */
   const vani=[];let cur=null;
@@ -891,7 +897,7 @@ async function readL10Pdf(f){
     const k0=name.toLowerCase().replace(/\s+/g,' '),n=cnt[k0]=(cnt[k0]||0)+1,k=k0+'#'+n,oc={nums,pg:l.pg,line:l.s};
     const prev=out.find(o=>o.k===k);if(prev){if(!prev.occ.some(o=>o.nums.join()===nums.join()))prev.occ.push(oc);continue}
     out.push({name,k,occ:[oc],oc:0,...oc,kw,on:kw,ai:-1})}}
-  const hasC=cond.te!==undefined||cond.h>0||cond.com;
+  const hasC=cond.te!==undefined||cond.h>0||cond.com||cond.comm||cond.ogg;
   if(!out.length&&!hasC){msg('Nel PDF non ho trovato testo con numeri: potrebbe essere una scansione. Usa l\'incolla o il file CSV.');return}
   PR={rows:out,rule:'last',all:false,vano:!!okV.length,cond,condOn:hasC};if(!PR.vano)applyRule();matchRooms();$('#pdfrev').innerHTML=pdfRevHtml();setTab('l10');
   msg(PR.vano?`Relazione letta: ${out.length} vani dalle schede dei locali.`:`Relazione letta: ${out.filter(r=>r.kw).length} righe che sembrano locali.`)}
@@ -910,11 +916,12 @@ function matchRooms(){const used=new Set(),rows=PR.rows.filter(r=>r.on);PR.rows.
  for(const r of rows){if(r.tgt!=='new')continue;const A=r.nums[r.ai];if(!(A>0))continue;let best=null,bd=.15;
   for(const x of S.rooms){if(used.has(x.id))continue;const a=roomA(x);if(!a)continue;const c1=rcls(x.name),c2=rcls(r.name);if(c1&&c2&&c1!==c2)continue;const d=Math.abs(a-A)/A+(nn(x.name)===nn(r.name)?0:.02);if(d<bd){bd=d;best=x}}
   if(best){r.tgt=best.id;used.add(best.id)}}}
+function cartTxt(c){return[c.comm&&'committente '+c.comm,c.ogg&&'oggetto '+c.ogg,c.ubic&&'ubicazione '+c.ubic,c.prog&&'progettista '+c.prog].filter(Boolean).join(' · ')}
 function condTxt(c){return[c.com&&('Comune di '+c.com+(c.prov?' ('+c.prov+')':'')),c.zona&&('zona climatica '+c.zona),c.gg&&(fmt(c.gg)+' gradi giorno'),c.te!==undefined&&('θe '+fmt(c.te,c.te%1?2:0)+' °C'),c.h>0&&('altezza netta media '+fmt(c.h,2)+' m')].filter(Boolean).join(' · ')}
 function pdfRevHtml(){if(!PR)return'';const rows=PR.rows.map((r,i)=>[r,i]).filter(([r])=>PR.all||r.kw);const maxc=Math.max(...PR.rows.map(r=>r.nums.length));
  const o=(v,j,sel)=>`<option value="${j}"${sel===j?' selected':''}>${fmt(v,v%1?1:0)}</option>`,ss='min-height:38px;padding:4px';
  const tg=r=>S.rooms.map(x=>{const a=roomA(x);return`<option value="${x.id}"${r.tgt===x.id?' selected':''}>${esc(x.name)}${a?' · '+fmt(a,1)+' m²':' · da disegnare'}</option>`}).join('');
- return`${PR.condOn!==undefined&&condTxt(PR.cond)?`<label style="display:flex;align-items:flex-start;gap:10px;margin:10px 0;font-size:15px;color:var(--ink)"><input type="checkbox" id="pr_cond" data-pr="cond" ${PR.condOn?'checked':''} style="width:22px;min-height:22px;flex:none"><span><b>Condizioni di progetto</b>: ${esc(condTxt(PR.cond))}. Applica ai dati del progetto.</span></label>`:''}${PR.vano?`<p class="note">Ho letto le schede dei singoli vani («Descrizione vano»): un rigo per vano, con carico termico di progetto, temperatura interna e area. Le tabelle di riepilogo sono state ignorate perché ripetono gli stessi locali.</p>`:`<div class="g2" style="margin:8px 0"><label>Colonna della potenza<select id="pr_rule" data-pr="rule">${[['last','Ultimo numero della riga'],['max','Numero più grande della riga'],...Array.from({length:maxc},(_,i)=>[String(i),'Numero n° '+(i+1)+' della riga'])].map(([v,t])=>`<option value="${v}"${PR.rule===v?' selected':''}>${t}</option>`).join('')}</select></label>
+ return`${PR.condOn!==undefined&&(condTxt(PR.cond)||cartTxt(PR.cond))?`<label style="display:flex;align-items:flex-start;gap:10px;margin:10px 0;font-size:15px;color:var(--ink)"><input type="checkbox" id="pr_cond" data-pr="cond" ${PR.condOn?'checked':''} style="width:22px;min-height:22px;flex:none"><span><b>Condizioni di progetto</b>: ${esc(condTxt(PR.cond))}.${cartTxt(PR.cond)?' <b>Cartiglio</b>: '+esc(cartTxt(PR.cond))+'.':''} Applica ai dati del progetto.</span></label>`:''}${PR.vano?`<p class="note">Ho letto le schede dei singoli vani («Descrizione vano»): un rigo per vano, con carico termico di progetto, temperatura interna e area. Le tabelle di riepilogo sono state ignorate perché ripetono gli stessi locali.</p>`:`<div class="g2" style="margin:8px 0"><label>Colonna della potenza<select id="pr_rule" data-pr="rule">${[['last','Ultimo numero della riga'],['max','Numero più grande della riga'],...Array.from({length:maxc},(_,i)=>[String(i),'Numero n° '+(i+1)+' della riga'])].map(([v,t])=>`<option value="${v}"${PR.rule===v?' selected':''}>${t}</option>`).join('')}</select></label>
  <label style="display:flex;align-items:center;gap:8px;color:var(--ink);font-size:15px;align-self:end;min-height:44px"><input type="checkbox" id="pr_all" data-pr="all" ${PR.all?'checked':''} style="width:22px;min-height:22px"> Mostra tutte le righe con numeri</label></div>`}
  <div class="scroll" style="max-height:440px;overflow:auto"><table style="font-size:13px"><thead><tr><th></th><th>Locale nel PDF</th>${PR.vano?'<th>Area m²</th>':''}<th>θi</th><th>Potenza W</th><th>Locale sulla pianta</th>${PR.vano?'<th>Pag.</th>':'<th>Riga del PDF</th>'}</tr></thead><tbody>${rows.map(([r,i])=>`<tr title="${esc(r.line)}">
  <td><input type="checkbox" id="pr_on_${i}" data-pri="${i},on" ${r.on?'checked':''} style="width:20px;min-height:20px"></td>
@@ -926,8 +933,10 @@ function pdfRevHtml(){if(!PR)return'';const rows=PR.rows.map((r,i)=>[r,i]).filte
  <td>${r.occ.length>1?`<select id="pr_oc_${i}" data-pri="${i},oc" style="${ss}">${r.occ.map((q,j)=>`<option value="${j}"${r.oc===j?' selected':''}>pag. ${q.pg} · ${esc(q.nums.slice(0,4).map(v=>fmt(v,v%1?1:0)).join(' / '))}${q.nums.length>4?' …':''}</option>`).join('')}</select>`:r.pg}</td></tr>`).join('')}</tbody></table></div>
  <p class="note">«Locale sulla pianta» dice dove finiscono i valori: l'app abbina per nome e, se i nomi non coincidono (per esempio tre «Stanza»), per area. Controlla gli abbinamenti; con «nuovo locale» il vano viene aggiunto da disegnare. Passa il mouse su una riga per vedere il testo del PDF.</p>
  <div class="row"><button class="tb pri" id="bPrImp">Importa ${PR.rows.filter(r=>r.on).length} locali selezionati</button><button class="tb" id="bPrNo">Annulla</button></div>`}
-function importPR(){const PR0=PR.cond,sel_=PR.rows.filter(r=>r.on&&r.nums[r.pi]>0),cnd=PR.condOn&&condTxt(PR.cond);if(!sel_.length&&!cnd)return msg('Nessuna riga selezionata.');snap();
- if(S.sample){S={...sampleState(),name:'',sample:false,rooms:[],units:[{id:'u1',name:'Unità 1',coll:null}],act:'u1',scale:null,plan:null};sel=null;draw()}let up=0,add=0;const dup=new Set();
+function importPR(){const PR0=PR.cond,sel_=PR.rows.filter(r=>r.on&&r.nums[r.pi]>0),cnd=PR.condOn&&condTxt(PR.cond);if(!sel_.length&&!cnd&&!(PR.condOn&&cartTxt(PR.cond)))return msg('Nessuna riga selezionata.');snap();
+ if(S.sample){S={...sampleState(),name:'',cart:{},sample:false,rooms:[],units:[{id:'u1',name:'Unità 1',coll:null}],act:'u1',scale:null,plan:null};sel=null;draw()}let up=0,add=0;const dup=new Set();
+ const cart_=PR.condOn&&cartTxt(PR.cond);if(cart_){const c=PR.cond;S.cart=S.cart||{};for(const k of['comm','ogg','ubic','prog'])if(c[k])S.cart[k]=c[k];if(c.ogg&&!S.name)S.name=c.ogg}
+ if(!S.cart||!S.cart.ubic){const c=PR.cond;if(PR.condOn&&c.com){S.cart=S.cart||{};S.cart.ubic='Comune di '+c.com+(c.prov?' ('+c.prov+')':'')}}
  if(cnd){const c=PR.cond;if(c.te!==undefined){S.p.te=Math.round(c.te*100)/100;S.p.citta=''}if(c.h>0)S.p.h=c.h;S.p.l10src=cnd}
  for(const r of sel_){const phi=Math.round(r.nums[r.pi]*10)/10,ti=r.ti>=0?r.nums[r.ti]:NaN;let x=r.tgt!=='new'&&!dup.has(r.tgt)&&S.rooms.find(q=>q.id===r.tgt);
   const aL=r.ai>=0&&r.nums[r.ai]>0?r.nums[r.ai]:undefined;const l10=r.l10||{phi,ti:ti>0?ti:undefined,A:aL};if(x){x.phi=phi;if(ti>0)x.ti=ti;if(aL)x.aL10=aL;if(r.hh)x.h=r.hh;x.l10=l10;dup.add(x.id);up++}
@@ -1143,7 +1152,7 @@ function update(){
  ${tot.units.filter(x=>x.nc||x.phi).map(ubox).join('')}
  <p class="note">Prevalenza = circuito più sfavorito + ${pav?8:5} kPa per collettore e valvole, escluse le perdite del generatore e della dorsale.${pav?' Le portate tengono conto delle perdite verso il basso (UNI EN 1264-3): tarare i detentori del collettore su questi valori.':''}</p>
  <h2>Verifiche</h2><ul class="warn">${warn.length?warn.map(w=>`<li>${esc(w)}</li>`).join(''):'<li class="ok">Tutti i locali sono coperti e i circuiti rispettano i limiti.</li>'}</ul>
- <h2>Esporta</h2><label style="display:flex;align-items:center;gap:10px;font-size:15px;color:var(--ink);min-height:44px"><input type="checkbox" id="p_tab" data-ptab="1" ${S.p.tab!==false?'checked':''} style="width:22px;min-height:22px"> Tabelle Legge 10 accanto alla pianta, richiamate ai locali (trascinabili)</label><div class="row"><button class="tb" id="bTabReset">Riallinea tabelle</button></div><div class="row"><button class="tb pri" id="xPdf">Tavola PDF</button><button class="tb pri" id="xDxf">Tavola DXF</button><button class="tb" id="xPng">PNG</button><button class="tb" id="xSvg">SVG</button><button class="tb" id="xCsv">Tabella CSV</button><button class="tb" id="xCopy">Copia tabella</button></div>
+ <h2>Esporta</h2><details class="cart" ${S.cart&&(S.cart.comm||S.cart.ogg)?'':'open'} style="margin:6px 0 10px"><summary style="cursor:pointer;font-weight:600;min-height:36px">Cartiglio della tavola</summary><div class="g2">${[['comm','Committente'],['ogg','Oggetto / progetto'],['ubic','Ubicazione'],['prog','Progettista'],['tav','Tavola n°'],['data','Data']].map(([k,l])=>`<label>${l}<input data-cart="${k}" value="${esc((S.cart||{})[k]||'')}" placeholder="${k==='data'?new Date().toLocaleDateString('it-IT'):k==='tav'?'IT.01':k==='ogg'?esc(S.name||''):''}"></label>`).join('')}</div></details><label style="display:flex;align-items:center;gap:10px;font-size:15px;color:var(--ink);min-height:44px"><input type="checkbox" id="p_tab" data-ptab="1" ${S.p.tab!==false?'checked':''} style="width:22px;min-height:22px"> Tabelle Legge 10 accanto alla pianta, richiamate ai locali (trascinabili)</label><div class="row"><button class="tb" id="bTabReset">Riallinea tabelle</button></div><div class="row"><button class="tb pri" id="xPdf">Tavola PDF</button><button class="tb pri" id="xDxf">Tavola DXF</button><button class="tb" id="xPng">PNG</button><button class="tb" id="xSvg">SVG</button><button class="tb" id="xCsv">Tabella CSV</button><button class="tb" id="xCopy">Copia tabella</button></div>
  <p class="note">Strumento di predimensionamento: i risultati vanno verificati dal progettista abilitato con i dati del produttore.</p>`;
  status();save();
 }
@@ -1298,9 +1307,10 @@ function exportSvg(){const pl=S.plan;if(!pl)return null;const k=Math.max(pl.w,pl
 async function loadJsPDF(){if(!window.jspdf)await new Promise((ok,ko)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';s.onload=ok;s.onerror=ko;document.head.appendChild(s)})}
 const PAPER=[['A4',297,210],['A3',420,297],['A2',594,420],['A1',841,594],['A0',1189,841]];
 const pdfTxt=t=>String(t).replace(/θ/g,'T').replace(/Φ/g,'P').replace(/σ/g,'s').replace(/Δ/g,'D').replace(/[–—]/g,'-').replace(/·/g,'-');
+let ICO=null;async function appIcon(){if(ICO)return ICO;try{const r=await fetch('icons/icon-192.png');if(!r.ok)throw 0;const b=await r.blob();ICO=await new Promise(res=>{const f=new FileReader();f.onload=()=>res(f.result);f.readAsDataURL(b)})}catch(e){try{const i=new Image();i.src='icons/icon.svg';await i.decode();const c=document.createElement('canvas');c.width=c.height=192;c.getContext('2d').drawImage(i,0,0,192,192);ICO=c.toDataURL('image/png')}catch(e2){ICO=''}}return ICO}
 async function exportPdf(){const svg=exportSvg();if(!svg)return msg('Carica prima la pianta.');msg('Preparazione del PDF…');
  try{await loadJsPDF()}catch(e){return msg('Impossibile caricare il generatore PDF: serve la connessione la prima volta.')}
- const m=svg.match(/width="([\d.]+)" height="([\d.]+)"/),Wp=+m[1],Hp=+m[2],s=S.scale,TB=32,M=10;
+ const m=svg.match(/width="([\d.]+)" height="([\d.]+)"/),Wp=+m[1],Hp=+m[2],s=S.scale,TB=46,M=10;
  let den=null,pap=null,land=true;
  if(s){const pref=S.den||100;for(const d of [pref,...[50,100,200,500].filter(x=>x>pref)]){const cw=Wp*s*1000/d,ch=Hp*s*1000/d;
    for(const[n,a,b]of PAPER){if(cw<=a-2*M&&ch<=b-2*M-TB){pap=[n,a,b];land=true;break}if(cw<=b-2*M&&ch<=a-2*M-TB){pap=[n,b,a];land=false;break}}if(pap){den=d;break}}}
@@ -1312,20 +1322,25 @@ async function exportPdf(){const svg=exportSvg();if(!svg)return msg('Carica prim
  const{jsPDF}=window.jspdf,doc=new jsPDF({orientation:PW>PH?'landscape':'portrait',unit:'mm',format:[PW,PH].sort((a,b)=>b-a).map(v=>v)});
  const ox=(PW-cw)/2,oy=M+(PH-2*M-TB-ch)/2;doc.addImage(c.toDataURL('image/jpeg',.9),'JPEG',ox,oy,cw,ch);
  doc.setLineWidth(.5);doc.rect(5,5,PW-10,PH-10);
- /* cartiglio */
- const P=S.p,el=S.mode==='el',bw=Math.min(190,PW-10),bx=PW-5-bw,by=PH-5-TB+4;doc.setLineWidth(.35);doc.rect(bx,by,bw,TB-4);doc.line(bx,by+9,bx+bw,by+9);
- doc.setFont('helvetica','bold');doc.setFontSize(11);doc.text(pdfTxt(el?'Impianto elettrico':(P.sys==='pav'?'Impianto di riscaldamento a pannelli radianti (UNI EN 1264)':'Impianto di riscaldamento a radiatori')),bx+3,by+6.2);
- doc.setFont('helvetica','normal');doc.setFontSize(9);
- const T=C.tot,l1=[S.name?'Progetto: '+S.name:'',P.l10src?'Dati Legge 10: '+P.l10src:''].filter(Boolean).join('   ');
- const l2=el?'':(P.sys==='pav'?`Potenza ${fmt(T.phi/1000,2)} kW - mandata ${fmt(T.tv||0,1)} C - ${T.units.filter(u=>u.u.coll).map(u=>'collettore C'+(S.units.indexOf(u.u)+1)+' '+u.nc+' vie').join(', ')} - portata ${fmt(T.Q)} l/h`:`Potenza ${fmt(T.phi/1000,2)} kW - mandata/ritorno ${P.rad.tm}/${P.rad.tr} C - portata ${fmt(T.Q)} l/h`);
- doc.text(pdfTxt(l1).slice(0,140),bx+3,by+14);if(l2)doc.text(pdfTxt(l2).slice(0,140),bx+3,by+19.5);
- doc.text(pdfTxt(`${den?'Scala 1:'+den:'Fuori scala'} - formato ${pn} - ${new Date().toLocaleDateString('it-IT')}`),bx+3,by+25);
- doc.setFontSize(7);doc.text('Giovannini Engineering Software - strumento di predimensionamento, da verificare a cura del progettista',bx+bw-3,by+25,{align:'right'});
+ /* cartiglio: logo, committente, oggetto, ubicazione, progettista, tavola, scala, data */
+ const P=S.p,el=S.mode==='el',K=S.cart||{},bw=Math.min(200,PW-10),bx=PW-5-bw,bh=TB-4,by=PH-5-bh,lw2=42;doc.setDrawColor(0);doc.setLineWidth(.35);doc.rect(bx,by,bw,bh);
+ const ico=await appIcon();if(ico)doc.addImage(ico,'PNG',bx+2.5,by+2.5,19,19);
+ const x1=bx+24,x2=bx+bw-lw2;doc.line(x1,by,x1,by+30);doc.line(x2,by,x2,by+30);doc.line(bx,by+30,bx+bw,by+30);doc.line(x1,by+8,x2,by+8);
+ doc.setFont('helvetica','bold');doc.setFontSize(10);doc.text(pdfTxt(el?'Impianto elettrico':(P.sys==='pav'?'Impianto di riscaldamento a pannelli radianti (UNI EN 1264)':'Impianto di riscaldamento a radiatori')),x1+2,by+5.6,{maxWidth:x2-x1-4});
+ doc.setFontSize(6.5);doc.setFont('helvetica','bold');doc.text('IMPIANTI',bx+12,by+25.5,{align:'center'});doc.setFont('helvetica','normal');doc.setFontSize(5);doc.text('Giovannini Engineering',bx+12,by+28.3,{align:'center'});
+ const F=[['Committente',K.comm],['Oggetto',K.ogg||S.name],['Ubicazione',K.ubic],['Progettista',K.prog]];
+ F.forEach(([l,v],i)=>{const y=by+8+5.5*i;if(i)doc.line(x1,y,x2,y);doc.setFontSize(6);doc.setFont('helvetica','normal');doc.setTextColor(110);doc.text(l.toUpperCase(),x1+2,y+3.6);doc.setTextColor(0);doc.setFontSize(8.5);doc.setFont('helvetica','bold');
+  const t=doc.splitTextToSize(pdfTxt(v||''),x2-x1-24)[0]||'';doc.text(t,x1+22,y+3.9)});
+ const R=[['Tavola',K.tav||(el?'IE.01':'IT.01')],['Scala',den?'1:'+den:'fuori scala'],['Formato',pn],['Data',K.data||new Date().toLocaleDateString('it-IT')]];
+ R.forEach(([l,v],i)=>{const y=by+7.5*i;if(i)doc.line(x2,y,bx+bw,y);doc.setFontSize(6);doc.setFont('helvetica','normal');doc.setTextColor(110);doc.text(l.toUpperCase(),x2+2,y+3);doc.setTextColor(0);doc.setFontSize(i?9:11);doc.setFont('helvetica','bold');doc.text(pdfTxt(v),x2+2,y+6.6)});
+ const T=C.tot,l2=el?'':(P.sys==='pav'?`Potenza ${fmt(T.phi/1000,2)} kW - mandata ${fmt(T.tv||0,1)} C - ${T.units.filter(u=>u.u.coll).map(u=>'collettore C'+(S.units.indexOf(u.u)+1)+' '+u.nc+' vie').join(', ')} - portata ${fmt(T.Q)} l/h`:`Potenza ${fmt(T.phi/1000,2)} kW - mandata/ritorno ${P.rad.tm}/${P.rad.tr} C - portata ${fmt(T.Q)} l/h`);
+ doc.setFont('helvetica','normal');doc.setFontSize(7.5);const l1=[l2,P.l10src?'Dati Legge 10: '+P.l10src:''].filter(Boolean).join('  |  ');doc.text(doc.splitTextToSize(pdfTxt(l1),bw-4).slice(0,1),bx+2,by+34.2);
+ doc.setFontSize(6);doc.setTextColor(110);doc.text('Giovannini Engineering Software - strumento di predimensionamento, da verificare a cura del progettista',bx+2,by+38.3);doc.setTextColor(0);
  if(den){/* barra di scala 5 m */const L=5000/den;doc.setLineWidth(.3);doc.rect(8,PH-12,L,2);doc.setFillColor(0);doc.rect(8,PH-12,L/2,2,'F');doc.setFontSize(7);doc.text('0',8,PH-13.5);doc.text('5 m',8+L,PH-13.5,{align:'center'})}
  await saveFile(fname(el?'-elettrico.pdf':'.pdf'),doc.output('blob'))}
 function exportDxf(){const s=S.scale;if(!s)return msg('Calibra prima la scala: il DXF è in metri reali.');
  const X=v=>(v*s).toFixed(4),Y=v=>(-v*s).toFixed(4),E=[],asc=t=>String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/²/g,'2').replace(/³/g,'3').replace(/°/g,'%%d').replace(/θ/g,'T').replace(/Φ/g,'P').replace(/[·–—]/g,'-').replace(/[^\x20-\x7e]/g,'');
- const LAY={LOCALI:8,MANDATA:1,RITORNO:5,COLLETTORE:7,TERMINALI:30,TESTI:7,TABELLE:7,ELETTRICO:4};
+ const LAY={LOCALI:8,MANDATA:1,RITORNO:5,COLLETTORE:7,TERMINALI:30,TESTI:7,TABELLE:7,ELETTRICO:4,CARTIGLIO:7};
  const pl=(ly,P,cl)=>{if(P.length<2)return;E.push(`0\nPOLYLINE\n8\n${ly}\n66\n1\n70\n${cl?1:0}\n10\n0\n20\n0\n30\n0`);for(const[a,b]of P)E.push(`0\nVERTEX\n8\n${ly}\n10\n${X(a)}\n20\n${Y(b)}\n30\n0`);E.push(`0\nSEQEND\n8\n${ly}`)};
  const tx=(ly,x,y,h,t,al)=>{const j=al==='c'?1:al==='r'?2:0;E.push(`0\nTEXT\n8\n${ly}\n10\n${X(x)}\n20\n${Y(y)}\n30\n0\n40\n${h.toFixed(3)}\n41\n0.8\n1\n${asc(t)}${j?`\n72\n${j}\n11\n${X(x)}\n21\n${Y(y)}\n31\n0`:''}`)};
  const rot=(cx,cy,w,h,a)=>[[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2]].map(([u,v])=>[cx+u*Math.cos(a)-v*Math.sin(a),cy+u*Math.sin(a)+v*Math.cos(a)]);
@@ -1345,6 +1360,13 @@ function exportDxf(){const s=S.scale;if(!s)return msg('Calibra prima la scala: i
     tx('TABELLE',x+W/2,y+rh*.72,.15,r.name,'c');R.forEach((q,i)=>{const yy=y+rh*(i+1)+rh*.7;tx('TABELLE',x+.05/s,yy,.11,q[0]);tx('TABELLE',x+W-.05/s,yy,.11,q[1],'r')});
     if(!pip([x+W/2,y+H/2],r.pts)){const ex=Math.max(x,Math.min(g.cx,x+W)),ey=Math.max(y,Math.min(g.cy,y+H));pl('TABELLE',[[ex,ey],[g.cx,g.cy]])}}
    else{const[x,y]=cent(r.pts);tx('TESTI',x,y,.2,r.name,'c');tx('TESTI',x,y+.3/s,.14,`${fmt(o.A,1)} m2 - ${fmt(o.phi)} W`,'c')}}}
+ {/* cartiglio nel DXF, in basso a destra del disegno, alla scala della tavola */const K=S.cart||{},d=(S.den||100)/1000,[,,ex1,ey1]=drawExt(),W=200*d/s,H=40*d/s,x0=ex1-W,y0=ey1+8*d/s,el=S.mode==='el';
+  pl('CARTIGLIO',[[x0,y0],[x0+W,y0],[x0+W,y0+H],[x0,y0+H]],1);const xa=x0+24*d/s,xb=x0+W-42*d/s;pl('CARTIGLIO',[[xa,y0],[xa,y0+30*d/s]]);pl('CARTIGLIO',[[xb,y0],[xb,y0+30*d/s]]);pl('CARTIGLIO',[[x0,y0+30*d/s],[x0+W,y0+30*d/s]]);
+  tx('CARTIGLIO',x0+12*d/s,y0+15*d/s,3.2*d,'IMPIANTI','c');
+  tx('CARTIGLIO',xa+2*d/s,y0+5.6*d/s,3.2*d,el?'Impianto elettrico':(S.p.sys==='pav'?'Impianto di riscaldamento a pannelli radianti (UNI EN 1264)':'Impianto di riscaldamento a radiatori'));
+  [['Committente',K.comm],['Oggetto',K.ogg||S.name],['Ubicazione',K.ubic],['Progettista',K.prog]].forEach(([l,v],i)=>{const y=y0+(8+5.5*i)*d/s;pl('CARTIGLIO',[[xa,y],[xb,y]]);tx('CARTIGLIO',xa+2*d/s,y+3.9*d/s,1.8*d,l.toUpperCase());tx('CARTIGLIO',xa+22*d/s,y+3.9*d/s,2.6*d,v||'')});
+  [['Tavola',K.tav||(el?'IE.01':'IT.01')],['Scala','1:'+(S.den||100)],['Data',K.data||new Date().toLocaleDateString('it-IT')]].forEach(([l,v],i)=>{const y=y0+10*i*d/s;if(i)pl('CARTIGLIO',[[xb,y],[x0+W,y]]);tx('CARTIGLIO',xb+2*d/s,y+3.2*d/s,1.8*d,l.toUpperCase());tx('CARTIGLIO',xb+2*d/s,y+8*d/s,3*d,v)});
+  tx('CARTIGLIO',x0+2*d/s,y0+35*d/s,1.8*d,'Giovannini Engineering Software - strumento di predimensionamento, da verificare a cura del progettista')}
  const lay=Object.entries(LAY).map(([n,c])=>`0\nLAYER\n2\n${n}\n70\n0\n62\n${c}\n6\nCONTINUOUS`).join('\n');
  const dxf=`0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n9\n$INSUNITS\n70\n6\n0\nENDSEC\n0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLTYPE\n70\n1\n0\nLTYPE\n2\nCONTINUOUS\n70\n0\n3\nSolid line\n72\n65\n73\n0\n40\n0.0\n0\nENDTAB\n0\nTABLE\n2\nLAYER\n70\n${Object.keys(LAY).length}\n${lay}\n0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n${E.join('\n')}\n0\nENDSEC\n0\nEOF\n`;
  saveFile(fname(S.mode==='el'?'-elettrico.dxf':'.dxf'),new Blob([dxf.replace(/\n/g,'\r\n')],{type:'application/dxf'}))}
@@ -1370,7 +1392,7 @@ $('#fl10').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)
 $('#fproj').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const v=JSON.parse(await f.text());if(!v.rooms||!v.p)throw 0;snap();S=migrate(v);sel=null;selT=null;forms();fit();update();msg('Progetto aperto.')}catch(err){msg('File di progetto non valido.')}};
 $('#bSave').onclick=()=>saveFile(fname('.json'),JSON.stringify(S));
 let newArm=0;$('#bNew').onclick=()=>{if(Date.now()-newArm>4000){newArm=Date.now();return msg('Premi di nuovo «Nuovo» entro 4 secondi per cancellare il progetto (puoi annullare).')}
- snap();const pl=S.plan;S={...sampleState(),name:'',sample:false,rooms:[],units:[{id:'u1',name:'Unità 1',coll:null}],act:'u1',scale:null,plan:null};sel=null;forms();update();setTool('sel');msg('Nuovo progetto: carica la pianta.');$('#fplan').click()};
+ snap();const pl=S.plan;S={...sampleState(),name:'',cart:{},sample:false,rooms:[],units:[{id:'u1',name:'Unità 1',coll:null}],act:'u1',scale:null,plan:null};sel=null;forms();update();setTool('sel');msg('Nuovo progetto: carica la pianta.');$('#fplan').click()};
 $('#pname').oninput=e=>{S.name=e.target.value;save()};
 wrap.addEventListener('dragover',e=>{e.preventDefault();wrap.classList.add('over')});
 wrap.addEventListener('dragleave',()=>wrap.classList.remove('over'));
@@ -1380,7 +1402,7 @@ const setPath=(o,p,v)=>{const k=p.split('.');k.slice(0,-1).forEach(x=>o=o[x]);o[
 let fpre=null;
 side.addEventListener('focusin',e=>{if(e.target.matches('input,select'))fpre=JSON.stringify({...S,plan:null})});
 function val(el){if(el.type==='number')return el.value===''?null:parseFloat(el.value);if(el.tagName==='SELECT'&&/^-?\d*\.?\d+$/.test(el.value))return+el.value;return el.value}
-side.addEventListener('input',e=>{const el=e.target;
+side.addEventListener('input',e=>{const el=e.target;if(el.dataset.cart){S.cart=S.cart||{};S.cart[el.dataset.cart]=el.value.trim();save();return}
  if(el.dataset.pr&&PR){if(el.dataset.pr==='rule'){PR.rule=el.value;applyRule()}else if(el.dataset.pr==='cond'){PR.condOn=el.checked;return}else PR.all=el.checked;$('#pdfrev').innerHTML=pdfRevHtml();return}
  if(el.dataset.pri&&PR){const[i,f]=el.dataset.pri.split(','),r=PR.rows[+i];if(f==='on'){r.on=el.checked;const b=$('#bPrImp');if(b)b.textContent=`Importa ${PR.rows.filter(r=>r.on).length} locali selezionati`}else if(f==='name')r.name=el.value;else if(f==='tgt')r.tgt=el.value;else if(f==='oc'){r.oc=+el.value;Object.assign(r,r.occ[r.oc]);rule1(r);$('#pdfrev').innerHTML=pdfRevHtml()}else r[f]=+el.value;return}
  if(el.dataset.rp){const[id,f]=el.dataset.rp.split(','),r=room(id);if(!r)return;const v=el.value===''?null:parseFloat(el.value);if(f==='phi')r.phi=v>0?v:null;else if(v!==null)r.ti=v;update();return}
