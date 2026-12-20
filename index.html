@@ -289,58 +289,71 @@ function spiralGeo(pc,T,coll){
  const tf=([x,y])=>[fx?pc.x1-x:pc.x0+x,fy?pc.y1-y:pc.y0+y];sup=sup.map(tf);ret=ret.map(tf);
  const len=P=>P.reduce((a,p,i)=>i?a+Math.hypot(p[0]-P[i-1][0],p[1]-P[i-1][1]):0,0);
  return{sup,ret,len:len(sup)+len(ret),c:[(pc.x0+pc.x1)/2,(pc.y0+pc.y1)/2]}}
-/* ---------- adduzioni: dal collettore a ogni circuito senza passare sopra le chiocciole degli altri ---------- */
-let RCACHE={k:'',v:null},DRAG=false;
-function routeFeeds(items,zl){
- const s=S.scale;if(!s||!items.length)return[];
- const key=JSON.stringify([s,S.rooms.map(r=>r.pts),zl.map(z=>[z.x0,z.x1,z.y0,z.y1]),items.map(i=>[i.c,i.a,i.b,i.own])]);
- if(RCACHE.k===key)return RCACHE.v;
- let x0=1e18,y0=1e18,x1=-1e18,y1=-1e18;const ext=p=>{x0=Math.min(x0,p[0]);y0=Math.min(y0,p[1]);x1=Math.max(x1,p[0]);y1=Math.max(y1,p[1])};
- S.rooms.forEach(r=>r.pts.forEach(ext));items.forEach(i=>{ext(i.c);ext(i.a);ext(i.b)});
- const mg=.6/s;x0-=mg;y0-=mg;x1+=mg;y1+=mg;
- let cs=.05/s;while(((x1-x0)/cs)*((y1-y0)/cs)>9e5)cs*=1.25;
- const nx=Math.ceil((x1-x0)/cs),ny=Math.ceil((y1-y0)/cs),N=nx*ny,cls=new Uint8Array(N),zid=new Int16Array(N).fill(-1),occ=new Uint8Array(N);
- const cx=i=>x0+(i+.5)*cs,cy=j=>y0+(j+.5)*cs,ci=x=>Math.max(0,Math.min(nx-1,Math.floor((x-x0)/cs))),cj=y=>Math.max(0,Math.min(ny-1,Math.floor((y-y0)/cs)));
- /* 2 = pavimento libero, 1 = muro o fascia esterna vicina (attraversabile ma costosa), 0 = fuori */
- for(const r of S.rooms){const P=r.pts;if(P.length<3)continue;for(let j=0;j<ny;j++){const y=cy(j),xi=[];
-  for(let q=0;q<P.length;q++){const a=P[q],b=P[(q+1)%P.length];if((a[1]>y)!==(b[1]>y))xi.push(a[0]+(y-a[1])*(b[0]-a[0])/(b[1]-a[1]))}
-  xi.sort((a,b)=>a-b);for(let q=0;q+1<xi.length;q+=2){const i0=Math.ceil((xi[q]-x0)/cs-.5),i1=Math.floor((xi[q+1]-x0)/cs-.5);for(let i=Math.max(0,i0);i<=Math.min(nx-1,i1);i++)cls[j*nx+i]=2}}}
- {const dist=new Int16Array(N).fill(-1),Q=new Int32Array(N);let h=0,t=0;for(let c=0;c<N;c++)if(cls[c]===2){dist[c]=0;Q[t++]=c}
-  const lim=Math.round(.5/s/cs);while(h<t){const c=Q[h++],d=dist[c];if(d>=lim)continue;const i=c%nx,j=(c-i)/nx;
-   for(const n of[i>0?c-1:-1,i<nx-1?c+1:-1,j>0?c-nx:-1,j<ny-1?c+nx:-1])if(n>=0&&dist[n]<0){dist[n]=d+1;cls[n]=1;Q[t++]=n}}}
- const sh=.04/s;zl.forEach((z,k)=>{for(let j=cj(z.y0+sh);j<=cj(z.y1-sh);j++){const y=cy(j);if(y<=z.y0+sh||y>=z.y1-sh)continue;for(let i=ci(z.x0+sh);i<=ci(z.x1-sh);i++){const x=cx(i);if(x>z.x0+sh&&x<z.x1-sh)zid[j*nx+i]=k}}});
- const DX=[1,0,-1,0],DY=[0,1,0,-1],g=new Float32Array(N*4),pv=new Int32Array(N*4);
- const one=(it)=>{const own=new Set([].concat(it.own)),sc=cj(it.c[1])*nx+ci(it.c[0]),m=[(it.a[0]+it.b[0])/2,(it.a[1]+it.b[1])/2],tc=cj(m[1])*nx+ci(m[0]),ti=tc%nx,tj=(tc-ti)/nx;
-  g.fill(Infinity);const HK=[],HV=[];
-  const push=(k,v)=>{let i=HK.length;HK.push(k);HV.push(v);while(i){const p=(i-1)>>1;if(HK[p]<=k)break;HK[i]=HK[p];HV[i]=HV[p];i=p}HK[i]=k;HV[i]=v};
-  const pop=()=>{const v=HV[0],k=HK.pop(),w=HV.pop();if(HK.length){let i=0;const n=HK.length;for(;;){let c=2*i+1;if(c>=n)break;if(c+1<n&&HK[c+1]<HK[c])c++;if(HK[c]>=k)break;HK[i]=HK[c];HV[i]=HV[c];i=c}HK[i]=k;HV[i]=w}return v};
-  const hh=c=>{const i=c%nx;return Math.abs(i-ti)+Math.abs((c-i)/nx-tj)};
-  for(let d=0;d<4;d++){g[sc*4+d]=0;pv[sc*4+d]=-1;push(hh(sc),sc*4+d)}
-  let end=-1,it2=0;
-  while(HK.length&&it2++<N*6){const st=pop(),c=st>>2,d=st&3,gc=g[st];if(c===tc){end=st;break}
-   const i=c%nx,j=(c-i)/nx;
-   for(let nd=0;nd<4;nd++){if(nd===((d+2)&3))continue;const ii=i+DX[nd],jj=j+DY[nd];if(ii<0||jj<0||ii>=nx||jj>=ny)continue;const n=jj*nx+ii;
-    let w;if(n===tc)w=1;else{const k=cls[n];if(!k)continue;w=k===2?1:8;const z=zid[n];if(z>=0)w+=own.has(z)?9:60;w+=Math.min(occ[n],4)*1.5}
-    if(nd!==d)w+=3;const ns=n*4+nd,ng=gc+w;if(ng<g[ns]){g[ns]=ng;pv[ns]=st;push(ng+hh(n),ns)}}}
-  if(end<0)return null;
-  const cells=[];for(let st=end;st>=0;st=pv[st]){const c=st>>2;if(cells[cells.length-1]!==c)cells.push(c)}cells.reverse();
-  const cross=new Set();let wall=0;for(const c of cells){occ[c]=Math.min(255,occ[c]+1);const z=zid[c];if(z>=0&&!own.has(z))cross.add(z);if(cls[c]===1)wall++}
-  let P=cells.map(c=>{const i=c%nx;return[cx(i),cy((c-i)/nx)]});
-  P=P.filter((p,k)=>k===0||k===P.length-1||!((Math.abs(P[k-1][0]-p[0])<1e-9&&Math.abs(P[k+1][0]-p[0])<1e-9)||(Math.abs(P[k-1][1]-p[1])<1e-9&&Math.abs(P[k+1][1]-p[1])<1e-9)));
-  /* agganci esatti al collettore e all'ingresso del circuito mantenendo i tratti ortogonali */
-  const fix=(P,q,ia,ib)=>{if(P.length>1){const a=P[ia],b=P[ib];if(Math.abs(a[1]-b[1])<1e-9)b[1]=q[1];else b[0]=q[0]}P[ia]=q.slice()};
-  if(P.length>2){fix(P,it.c,0,1);fix(P,m,P.length-1,P.length-2)}else P=[it.c.slice(),m];
-  return{P,cross:[...cross],wall:wall*cs*s}};
- const ord=items.map((it,i)=>i).sort((a,b)=>manh(items[a].c,items[a].a)-manh(items[b].c,items[b].a)),out=new Array(items.length);
- for(const i of ord)out[i]=one(items[i]);
- RCACHE={k:key,v:out};return out}
-function offPoly(P,d){return P.map((p,i)=>{const nrm=(a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1;return[-dy/L,dx/L]};
- const n1=i>0?nrm(P[i-1],p):null,n2=i<P.length-1?nrm(p,P[i+1]):null,a=n1||n2,b=n2||n1,dt=1+a[0]*b[0]+a[1]*b[1];
- return dt<.2?[p[0]+d*a[0],p[1]+d*a[1]]:[p[0]+d*(a[0]+b[0])/dt,p[1]+d*(a[1]+b[1])/dt]})}
-function feedLines(c,P,a,b,s){const d=.012/s,tail=(Q,e)=>{const q=Q[Q.length-1];return[...Q,[e[0],q[1]],e]};
- if(!P){const m=[c[0],a[1]];P=[c,m,a]}
- return{sup:tail(offPoly(P,d),a),ret:tail(offPoly(P,-d),b)}}
+/* ---------- adduzioni: ogni tubo nella sua fila di funghi (interasse 10 cm), affiancati lungo pareti e corridoi ---------- */
+let RCACHE={},DRAG=false;
 const plen=P=>P.reduce((z,p,i)=>i?z+Math.hypot(p[0]-P[i-1][0],p[1]-P[i-1][1]):0,0);
+function feedGrid(){const s=S.scale,key=JSON.stringify([s,S.rooms.map(r=>r.pts)]);if(RCACHE.gk===key)return RCACHE.g;
+ let x0=1e18,y0=1e18,x1=-1e18,y1=-1e18;S.rooms.forEach(r=>r.pts.forEach(p=>{x0=Math.min(x0,p[0]);y0=Math.min(y0,p[1]);x1=Math.max(x1,p[0]);y1=Math.max(y1,p[1])}));
+ const mg=.4/s;x0-=mg;y0-=mg;x1+=mg;y1+=mg;let cs=.1/s;while(((x1-x0)/cs)*((y1-y0)/cs)>4e5)cs*=1.25;
+ const nx=Math.ceil((x1-x0)/cs),ny=Math.ceil((y1-y0)/cs),N=nx*ny,cls=new Uint8Array(N),rid=new Int16Array(N).fill(-1);
+ S.rooms.forEach((r,ri)=>{const P=r.pts;if(P.length<3)return;for(let j=0;j<ny;j++){const y=y0+(j+.5)*cs,xi=[];
+  for(let q=0;q<P.length;q++){const a=P[q],b=P[(q+1)%P.length];if((a[1]>y)!==(b[1]>y))xi.push(a[0]+(y-a[1])*(b[0]-a[0])/(b[1]-a[1]))}
+  xi.sort((a,b)=>a-b);for(let q=0;q+1<xi.length;q+=2){const i0=Math.ceil((xi[q]-x0)/cs-.5),i1=Math.floor((xi[q+1]-x0)/cs-.5);for(let i=Math.max(0,i0);i<=Math.min(nx-1,i1);i++){cls[j*nx+i]=2;rid[j*nx+i]=ri}}}});
+ /* muri tra due locali (spessore fino a 45 cm): attraversabili; muri esterni e locali non riscaldati no */
+ const L=Math.max(2,Math.round(.45/s/cs));
+ for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const c=j*nx+i;if(cls[c])continue;
+  const scan=(di,dj)=>{for(let k=1;k<=L;k++){const ii=i+di*k,jj=j+dj*k;if(ii<0||jj<0||ii>=nx||jj>=ny)return[-1,0];const r=rid[jj*nx+ii];if(r>=0)return[r,k]}return[-1,0]};
+  for(const[di,dj]of[[1,0],[0,1]]){const[a,ka]=scan(di,dj),[b,kb]=scan(-di,-dj);if(a>=0&&b>=0&&a!==b&&ka+kb-1<=L){cls[c]=1;break}}}
+ const g={x0,y0,cs,nx,ny,N,cls,rid};RCACHE.gk=key;RCACHE.g=g;return g}
+function routeFeeds(pipes,zl,hard){
+ const s=S.scale;if(!s||!pipes.length)return[];
+ const key=JSON.stringify([hard,s,S.rooms.map(r=>r.pts),zl.map(z=>[z.x0,z.x1,z.y0,z.y1]),pipes.map(p=>[p.s,p.t,p.d,p.own,p.it,p.room])]);
+ const RM=RCACHE.m||(RCACHE.m=new Map());if(RM.has(key))return RM.get(key);
+ const G=feedGrid(),{x0,y0,cs,nx,ny,N,cls}=G,cx=i=>x0+(i+.5)*cs,cy=j=>y0+(j+.5)*cs,ci=x=>Math.max(0,Math.min(nx-1,Math.floor((x-x0)/cs))),cj=y=>Math.max(0,Math.min(ny-1,Math.floor((y-y0)/cs)));
+ const zid=new Int16Array(N).fill(-1),zdep=new Float32Array(N),sh=hard?.045/s:0;
+ zl.forEach((z,k)=>{for(let j=cj(z.y0);j<=cj(z.y1);j++){const y=cy(j);if(y<=z.y0+sh||y>=z.y1-sh)continue;for(let i=ci(z.x0);i<=ci(z.x1);i++){const x=cx(i);if(x>z.x0+sh&&x<z.x1-sh){zid[j*nx+i]=k;zdep[j*nx+i]=Math.min(x-z.x0,z.x1-x,y-z.y0,z.y1-y)*s}}}});
+ const near=new Uint8Array(N),rn=Math.ceil(.35/s/cs),corr=S.rooms.map(r=>isCorr(r));
+ for(const p of pipes){const i0=ci(p.c[0]),j0=cj(p.c[1]);for(let j=Math.max(0,j0-rn);j<=Math.min(ny-1,j0+rn);j++)for(let i=Math.max(0,i0-rn*2);i<=Math.min(nx-1,i0+rn*2);i++)near[j*nx+i]=1}
+ const DX=[1,0,-1,0],DY=[0,1,0,-1],g=new Float32Array(N*4),pv=new Int32Array(N*4);
+ const run=ord=>{const occ=new Int16Array(N).fill(-1),out=new Array(pipes.length);let xs=0;
+  for(const pi of ord){const p=pipes[pi],own=new Set([].concat(p.own)),sc=cj(p.s[1])*nx+ci(p.s[0]),tq=p.d?[p.t[0]+p.d[0]*.05/s,p.t[1]+p.d[1]*.05/s]:p.t,tc=cj(tq[1])*nx+ci(tq[0]),ti=tc%nx,tj=(tc-ti)/nx;
+   g.fill(Infinity);const HK=[],HV=[];
+   const push=(k,v)=>{let i=HK.length;HK.push(k);HV.push(v);while(i){const q=(i-1)>>1;if(HK[q]<=k)break;HK[i]=HK[q];HV[i]=HV[q];i=q}HK[i]=k;HV[i]=v};
+   const pop=()=>{const v=HV[0],k=HK.pop(),w=HV.pop();if(HK.length){let i=0;const n=HK.length;for(;;){let c=2*i+1;if(c>=n)break;if(c+1<n&&HK[c+1]<HK[c])c++;if(HK[c]>=k)break;HK[i]=HK[c];HV[i]=HV[c];i=c}HK[i]=k;HV[i]=w}return v};
+   const hh=c=>{const i=c%nx;return(Math.abs(i-ti)+Math.abs((c-i)/nx-tj))*.6};
+   for(let d=0;d<4;d++){g[sc*4+d]=0;pv[sc*4+d]=-1;push(hh(sc),sc*4+d)}
+   let end=-1,it=0;
+   while(HK.length&&it++<N*8){const st=pop(),c=st>>2,d=st&3,gc=g[st];if(c===tc){end=st;break}
+    const i=c%nx,j=(c-i)/nx;
+    for(let nd=0;nd<4;nd++){if(nd===((d+2)&3))continue;const ii=i+DX[nd],jj=j+DY[nd];if(ii<0||jj<0||ii>=nx||jj>=ny)continue;const n=jj*nx+ii;
+     let w;if(n===tc)w=1;else{const k=cls[n],nr=near[n];if(!k&&!nr)continue;w=k===2?1:k===1?6:2;const z=zid[n];
+      const rr=G.rid[n];if(rr>=0&&rr!==p.room&&!corr[rr])w+=1.5;if(z>=0&&!(rr>=0&&corr[rr]&&!hard))w+=hard?(own.has(z)?3:60):(own.has(z)?.5:6*Math.min(1,zdep[n]/.4));
+      if(!nr){if(occ[n]>=0)w+=50;else{const a=(ii>0&&occ[n-1]>=0)||(ii<nx-1&&occ[n+1]>=0)||(jj>0&&occ[n-nx]>=0)||(jj<ny-1&&occ[n+nx]>=0);if(a)w*=.6}}}
+     if(nd!==d)w+=2;const ns=n*4+nd,ng=gc+w;if(ng<g[ns]){g[ns]=ng;pv[ns]=st;push(ng+hh(n),ns)}}}
+   if(end<0){out[pi]=null;continue}
+   const cells=[];for(let st=end;st>=0;st=pv[st]){const c=st>>2;if(cells[cells.length-1]!==c)cells.push(c)}cells.reverse();
+   const zx=new Set();for(const c of cells){if(!near[c]){if(occ[c]>=0&&occ[c]!==pi)xs++;occ[c]=pi}const z=zid[c];if(z>=0&&!own.has(z))zx.add(z)}
+   let P=cells.map(c=>{const i=c%nx;return[cx(i),cy((c-i)/nx)]});
+   P=P.filter((q,k)=>k===0||k===P.length-1||!((Math.abs(P[k-1][0]-q[0])<1e-9&&Math.abs(P[k+1][0]-q[0])<1e-9)||(Math.abs(P[k-1][1]-q[1])<1e-9&&Math.abs(P[k+1][1]-q[1])<1e-9)));
+   const fix=(P,q,ia,ib)=>{if(P.length>1){const a=P[ia],b=P[ib];if(Math.abs(a[1]-b[1])<1e-9)b[1]=q[1];else b[0]=q[0]}P[ia]=q.slice()};
+   if(P.length>2){fix(P,p.s,0,1);fix(P,p.t,P.length-1,P.length-2)}else P=[p.s.slice(),[p.t[0],p.s[1]],p.t.slice()];
+   out[pi]={P,cells,zx:[...zx]}}
+  return{out,xs}};
+ const idx=pipes.map((p,i)=>i),dist=i=>{const p=pipes[i];return Math.abs(p.t[0]-p.c[0])+Math.abs(p.t[1]-p.c[1])};
+ const byIt=(a,b)=>pipes[a].it===pipes[b].it?a-b:0;
+ const A=[...idx].sort((a,b)=>dist(a)-dist(b)||byIt(a,b)),B=[...idx].sort((a,b)=>dist(b)-dist(a)||byIt(a,b));
+ /* tubi della stessa via consecutivi (mandata e ritorno affiancati) */
+ const pair=o=>{const seen=new Set(),r=[];for(const i of o){const k=pipes[i].it;if(seen.has(k))continue;seen.add(k);for(const j of o)if(pipes[j].it===k)r.push(j)}return r};
+ const ra=run(pair(A)),rb=run(pair(B)),zc=r=>r.out.reduce((a,x)=>a+(x?x.zx.length*20:1000),0)+r.xs,best=zc(ra)<=zc(rb)?ra:rb;
+ RM.set(key,best.out);if(RM.size>16)RM.delete(RM.keys().next().value);return best.out}
+/* la fascia delle adduzioni toglie spazio ai circuiti che attraversa: il rettangolo si stringe dal lato più vicino */
+const isCorr=r=>/corrid|disimp|ingress|atrio|passag|hall|andito|distrib/i.test(r.name||'');
+function trimZone(z,pts,cs,minW){const P=pts.filter(([x,y])=>x>z.x0&&x<z.x1&&y>z.y0&&y<z.y1);if(!P.length)return z;
+ /* si prova ogni combinazione di lati: vince quella che libera la fascia dei tubi togliendo meno superficie */
+ let best=null;for(let m=1;m<16;m++){const d=[0,0,0,0];
+  for(const[x,y]of P){const D=[x-z.x0,z.x1-x,y-z.y0,z.y1-y];let k=-1;for(let i=0;i<4;i++)if(m>>i&1&&(k<0||D[i]<D[k]))k=i;d[k]=Math.max(d[k],D[k]+cs*.55)}
+  const t={x0:z.x0+d[0],x1:z.x1-d[1],y0:z.y0+d[2],y1:z.y1-d[3]};if(t.x1-t.x0<minW||t.y1-t.y0<minW)continue;const A=ra(t);if(!best||A>ra(best))best=t}
+ return best}
 function calc(){
  const P=S.p,pv=P.pav,s=S.scale,res=[],warn=[],utv={};
  const tub=TUBI.find(t=>t.n===pv.tubo)||TUBI[2],Rins=pv.lins>0?pv.sins/pv.lins:0;
@@ -401,23 +414,46 @@ function calc(){
  if(S.rooms.length&&!s)warn.unshift('Calibra la scala della pianta per calcolare superfici e lunghezze.');
  for(const u of S.units)if(u.coll&&u.cwall==='ext'&&res.some(o=>!o.skip&&o.u===u))warn.push(`${u.name}: collettore su un muro perimetrale, meglio in una tramezza interna in posizione centrale.`);
  for(const u of S.units)if(!u.coll&&res.some(o=>!o.skip&&o.u===u))warn.push(`${u.name}: posiziona il collettore per calcolare lunghezze e perdite di carico.`);
- /* adduzioni: percorso calcolato sulla pianta, lunghezze reali nei circuiti */
- const feeds=[];if(s){const items=[],zl=[],zc=[];
-  if(P.sys==='pav'){for(const o of res){if(o.skip||!o.T)continue;for(const c of o.circ)if(c.pc){c.zi=zl.length;zl.push(c.pc);zc.push(c)}}
-   for(const o of res){if(o.skip||!o.T||!o.u.coll)continue;for(const c of o.circ)items.push({c:o.u.coll,a:c.g.sup[0],b:c.g.ret[0],own:c.zi,ref:c,o});
-    if(o.ta&&o.ta.tt==='idr'&&o.ta.t)items.push({c:o.u.coll,a:[o.ta.t.x,o.ta.t.y],b:[o.ta.t.x,o.ta.t.y],own:o.circ.map(c=>c.zi),ref:o.ta,o,ta:1})}}
-  else for(const o of res){if(o.skip||!o.u.coll)continue;for(const c of o.circ)if(c.t)items.push({c:o.u.coll,a:[c.t.x,c.t.y],b:[c.t.x,c.t.y],own:-1,ref:c,o,rad:1})}
-  const RT=DRAG?[]:routeFeeds(items,zl);
-  items.forEach((it,i)=>{const rt=RT[i],fl=feedLines(it.c,rt?rt.P.map(p=>p.slice()):null,it.a,it.b,s),Lf=(plen(fl.sup)+plen(fl.ret))*s,c=it.ref,o=it.o;
-   feeds.push({...fl,bad:rt&&rt.cross.length?rt.cross:null});c.Lf=Lf;
+ /* adduzioni: un tubo per fila di funghi; i circuiti attraversati si stringono, i corridoi pieni di tubi restano scaldati dalle adduzioni */
+ const feeds=[];if(s){const pav=P.sys==='pav',G=feedGrid(),cs=G.cs;
+  const build=()=>{const zl=[],zc=[],items=[];
+   if(pav){for(const o of res){if(o.skip||!o.T)continue;for(const c of o.circ){c.zi=zl.length;zl.push(c.pc);zc.push(c)}}
+    for(const o of res){if(o.skip||!o.T||!o.u.coll)continue;for(const c of o.circ)items.push({o,ref:c,a:c.g.sup[0],a1:c.g.sup[1],b:c.g.ret[0],b1:c.g.ret[1],own:c.zi});
+     if(o.ta&&o.ta.tt==='idr'&&o.ta.t)items.push({o,ref:o.ta,a:[o.ta.t.x,o.ta.t.y],b:[o.ta.t.x,o.ta.t.y],own:o.circ.map(c=>c.zi),ta:1})}}
+   else for(const o of res){if(o.skip||!o.u.coll)continue;for(const c of o.circ)if(c.t)items.push({o,ref:c,a:[c.t.x,c.t.y],b:[c.t.x,c.t.y],own:-1,rad:1})}
+   /* uscite sul collettore in ordine di direzione, per limitare gli incroci */
+   const pipes=[];for(const u of S.units){if(!u.coll)continue;const its=items.filter(it=>it.o.u===u),an=u.cang||0,ax=[Math.cos(an),Math.sin(an)],nv=[-ax[1],ax[0]],[cx,cy]=u.coll,n=its.length;
+    its.sort((p,q)=>((p.a[0]-cx)*ax[0]+(p.a[1]-cy)*ax[1])-((q.a[0]-cx)*ax[0]+(q.a[1]-cy)*ax[1]));
+    its.forEach((it,k)=>{const off=(k-(n-1)/2)*.05/s,o=[cx+ax[0]*off,cy+ax[1]*off],dir=(p,q)=>{if(!q)return null;const dx=p[0]-q[0],dy=p[1]-q[1],L=Math.hypot(dx,dy)||1;return[dx/L,dy/L]};
+     it.k=items.indexOf(it);pipes.push({it:it.k,c:u.coll,s:[o[0]-nv[0]*.03/s,o[1]-nv[1]*.03/s],t:it.a,d:dir(it.a,it.a1),own:it.own,room:S.rooms.indexOf(it.o.r),sup:1},{it:it.k,c:u.coll,s:[o[0]+nv[0]*.03/s,o[1]+nv[1]*.03/s],t:it.b,d:dir(it.b,it.b1),own:it.own,room:S.rooms.indexOf(it.o.r)})})}
+   return{zl,zc,items,pipes}};
+  let B=build();
+  const trim=(RS,only)=>{const byZ=B.zl.map(()=>[]);
+   B.pipes.forEach((p,i)=>{const r=RS[i];if(!r||(only&&!r.zx.length))return;for(const c of r.cells){const ii=c%G.nx,pt=[G.x0+(ii+.5)*cs,G.y0+((c-ii)/G.nx+.5)*cs];for(let z=0;z<B.zl.length;z++){if(z===p.own||[].concat(p.own).includes(z))continue;const Z=B.zl[z];if(pt[0]>Z.x0&&pt[0]<Z.x1&&pt[1]>Z.y0&&pt[1]<Z.y1)byZ[z].push(pt)}}});
+   let ch=false;for(const o of res){if(o.skip||!o.T)continue;const keep=[];let lost=false;
+    for(const c of o.circ){const z=c.pc,pts=byZ[c.zi];if(!pts.length){keep.push(c);continue}const t=trimZone(z,pts,cs,.6/s);
+     if(t&&ra(t)>=.3*(c.pc0?ra(c.pc0):ra(z))){if(t!==z){ch=true;c.pc0=c.pc0||z;c.pc=t;c.g=spiralGeo(t,o.T/s,o.u.coll)}keep.push(c)}else if(isCorr(o.r)||ra(z)*s*s<3){o.feedHeated=1;lost=ch=true}else keep.push(c)}
+    if(lost||ch){const At=keep.reduce((a,c)=>a+ra(c.pc),0);o.circ=keep;for(const c of keep){c.A=ra(c.pc)*s*s;c.q=At?o.Q*ra(c.pc)/At:0}}}
+   if(ch){for(const u of S.units){let num=1;const rs=res.filter(o=>!o.skip&&o.u===u&&o.T);for(const o of rs)for(const c of o.circ)c.num=num++;for(const o of rs)if(o.ta&&o.ta.tt==='idr')o.ta.num=num++}B=build()}return ch};
+  let RT=[];
+  if(!DRAG&&B.pipes.length){if(pav)trim(routeFeeds(B.pipes,B.zl,false));RT=routeFeeds(B.pipes,B.zl,true);
+   for(let it=0;pav&&it<5&&RT.some(r=>r&&r.zx.length);it++){if(!trim(RT,true))break;RT=routeFeeds(B.pipes,B.zl,true)}}
+  const cnt=new Int32Array(S.rooms.length);
+  B.items.forEach(it=>{const ps=B.pipes.map((p,i)=>[p,i]).filter(([p])=>p.it===it.k),c=it.ref,o=it.o;let Lf=0,zx=new Set(),miss=false;
+   for(const[p,i]of ps){const r=RT[i];let P=r?r.P:null;if(!P){if(!DRAG)miss=true;P=[p.s,[p.s[0],p.t[1]],p.t]}else{r.zx.forEach(z=>zx.add(z));for(const cc of r.cells){const ri=G.rid[cc];if(ri>=0&&G.cls[cc]===2)cnt[ri]++}}
+    Lf+=plen(P)*s;feeds.push({P,sup:!!p.sup,bad:r&&r.zx.length?1:0})}
+   c.Lf=Lf;
    if(it.ta){c.L=Lf+1;c.dp=dp(Math.max(c.q,5),tub.d,c.L,o.tv)+3}
    else if(it.rad){c.L=Lf+1;c.dp=dp(c.q,c.tb.d,c.L,P.rad.tm)+3}
    else{c.L=c.g.len*s+Lf;c.dp=dp(c.q,c.tb.d,c.L,o.tv)}
-   if(rt&&rt.cross.length){const nn=rt.cross.map(z=>zc[z]&&zc[z].num).filter(Boolean);warn.push(`${o.r.name}: l'adduzione ${it.ta?'del termoarredo':it.rad?'del radiatore':'del circ. n° '+c.num} passa sopra ${nn.length>1?'i circuiti n° '+nn.join(', '):'il circuito n° '+nn[0]}: sposta il collettore o correggi a mano.`)}
-   if(!rt&&!DRAG)warn.push(`${o.r.name}: percorso dell'adduzione non trovato, tracciata in linea retta.`)});
-  for(const o of res){if(o.skip||!o.circ.length)continue;o.L=Math.max(...o.circ.map(c=>c.L));o.Ltot=o.circ.reduce((a,c)=>a+c.L,0);
-   if(P.sys==='pav'&&o.T){const dmx=Math.max(...o.circ.map(c=>c.dp));if(dmx>pv.dpmax)warn.push(`${o.r.name}: perdita di carico ${fmt(dmx,1)} kPa per circuito, oltre ${pv.dpmax} kPa.`);
-    if(o.L>pv.lmax*1.05)warn.push(`${o.r.name}: circuito di ${fmt(o.L)} m oltre il limite di ${pv.lmax} m, collettore troppo lontano.`)}}}
+   if(zx.size){const nn=[...zx].map(z=>B.zc[z]&&B.zc[z].num).filter(Boolean);warn.push(`${o.r.name}: l'adduzione ${it.ta?'del termoarredo':it.rad?'del radiatore':'del circ. n° '+c.num} passa sopra ${nn.length>1?'i circuiti n° '+nn.join(', '):'il circuito n° '+nn[0]}: sposta il collettore o correggi a mano.`)}
+   if(miss)warn.push(`${o.r.name}: percorso dell'adduzione non trovato, tracciata in linea retta.`)});
+  for(const o of res){if(o.skip)continue;const ri=S.rooms.indexOf(o.r);o.Af=pav?cnt[ri]*cs*cs*s*s:0;o.feedW=pav&&o.q?o.q*o.Af:0;
+   o.n=o.circ.length;o.L=o.circ.length?Math.max(...o.circ.map(c=>c.L)):0;o.Ltot=o.circ.reduce((a,c)=>a+c.L,0);
+   if(pav&&o.T){if(!o.circ.length){const w=o.feedW;warn.push(`${o.r.name}: niente circuito proprio, il locale è occupato dalle adduzioni che lo scaldano (circa ${fmt(w)} W su ${fmt(o.phi)} W${w<o.phi*.9?': integra o sposta il collettore':''}).`)}
+    else{if(o.circ.some(c=>c.pc0)){const cov=(o.q||0)*o.circ.reduce((a,c)=>a+c.A,0)+o.feedW;if(cov<o.phi*.95&&!(o.def>1))warn.push(`${o.r.name}: le adduzioni tolgono spazio ai circuiti, il pavimento copre circa ${fmt(cov)} W su ${fmt(o.phi)} W: valuta un collettore in altra posizione o un'integrazione.`)}
+     const dmx=Math.max(...o.circ.map(c=>c.dp));if(dmx>pv.dpmax)warn.push(`${o.r.name}: perdita di carico ${fmt(dmx,1)} kPa per circuito, oltre ${pv.dpmax} kPa.`);
+     if(o.L>pv.lmax*1.05)warn.push(`${o.r.name}: circuito di ${fmt(o.L)} m oltre il limite di ${pv.lmax} m, collettore troppo lontano.`)}}}}
  const sum=list=>{const t={phi:list.reduce((a,o)=>a+o.phi,0),Q:list.reduce((a,o)=>a+(o.Q||0),0),L:list.reduce((a,o)=>a+(o.Ltot||0),0),A:list.reduce((a,o)=>a+o.A,0),
   nc:list.reduce((a,o)=>a+o.circ.length+(P.sys==='pav'&&o.ta&&o.ta.tt==='idr'?1:0),0),dp:Math.max(0,...list.flatMap(o=>o.circ.map(c=>c.dp))),phiu:list.reduce((a,o)=>a+(o.phiu||0),0)};t.head=t.dp?t.dp+(P.sys==='pav'?8:5):0;return t};
  const ok=res.filter(o=>!o.skip),tot=sum(ok);
@@ -456,7 +492,7 @@ function tabRows(r,o){const L=r.l10||{},pav=S.p.sys==='pav',R=[];const A=L.A>0?L
  R.push(['Superficie netta',fmt(A,2)+' m²']);if(L.V>0)R.push(['Volume netto',fmt(L.V,2)+' m³']);R.push(['Temperatura interna',fmt(r.ti,0)+' °C']);
  if(L.tr!==undefined)R.push(['Disp. trasmissione',fmt(L.tr,0)+' W']);if(L.ve!==undefined)R.push(['Disp. ventilazione',fmt(L.ve,0)+' W']);
  R.push(['Carico di progetto',fmt(o.phi,0)+' W'+(o.est?' *':''),1]);
- if(pav&&o.circ){R.push(['Passo',fmt(o.T*100,0)+' cm']);{const nn=o.circ.map(c=>c.num),seq=nn.every((v,i)=>!i||v===nn[i-1]+1);R.push([o.n===1?'Circuito':'Circuiti',nn.length>2&&seq?`n° ${nn[0]}–${nn[nn.length-1]}`:'n° '+nn.join(', ')])}R.push(['Tubo nei circuiti',fmt(o.Ltot,1)+' m']);if(o.ta)R.push(['Termoarredo',o.ta.tt==='idr'?(o.ta.num?'via '+o.ta.num+' · ':'')+o.ta.nom+' W':'elettrico '+o.ta.nom+' W'])}
+ if(pav&&o.circ){R.push(['Passo',fmt(o.T*100,0)+' cm']);{const nn=o.circ.map(c=>c.num),seq=nn.every((v,i)=>!i||v===nn[i-1]+1);R.push([o.n===1?'Circuito':'Circuiti',!nn.length?'dalle adduzioni':nn.length>2&&seq?`n° ${nn[0]}–${nn[nn.length-1]}`:'n° '+nn.join(', ')])}R.push(['Tubo nei circuiti',fmt(o.Ltot,1)+' m']);if(o.ta)R.push(['Termoarredo',o.ta.tt==='idr'?(o.ta.num?'via '+o.ta.num+' · ':'')+o.ta.nom+' W':'elettrico '+o.ta.nom+' W'])}
  else if(!pav)R.push(['Radiatore',o.nr?`${o.nr}× ${o.el} ${o.m.unit?'pz':'el.'}`:'–']);
  return R}
 /* tabelle fuori dalla tavola: in fila sotto o a destra della pianta (si sceglie la disposizione che sta meglio su un foglio A), richiamate al locale */
@@ -497,8 +533,7 @@ function world(k,C,forExport){
  const pipes=[];
  if(S.p.sys==='pav'&&s){for(const r of S.rooms){const o=byId[r.id];if(!o||o.skip||!o.T)continue;
   for(const c of o.circ){const g=c.g;pipes.push(`<path d="M${g.sup.join('L')}" stroke="#d3261b"/>`,`<path d="M${g.ret.join('L')}" stroke="#1f47c8"/>`)}}}
- for(const f of C.feeds||[]){const fw=S.p.sys==='pav'&&s?`stroke-width="${Math.max(lw*1.1,.02/s)}" `:'';pipes.push(`<path d="M${f.sup.join('L')}" ${fw}stroke="#d3261b"/>`,`<path d="M${f.ret.join('L')}" ${fw}stroke="#1f47c8"/>`);
-  if(f.bad&&!forExport)pipes.push(`<path d="M${f.sup.join('L')}" stroke="#f0a020" stroke-width="${6/k}" opacity=".45"/>`)}
+ for(const f of C.feeds||[]){pipes.push(`<path d="M${f.P.join('L')}" stroke="${f.sup?'#d3261b':'#1f47c8'}"/>`);if(f.bad&&!forExport)pipes.push(`<path d="M${f.P.join('L')}" stroke="#f0a020" stroke-width="${6/k}" opacity=".45"/>`)}
  h+=`<g fill="none" stroke-width="${S.p.sys==='pav'&&s?Math.max(lw*.75,.014/s):lw*1.1}" stroke-linecap="round" stroke-linejoin="round" opacity=".9" pointer-events="none">${pipes.join('')}</g>`;
  if(S.p.sys==='rad'&&s)for(const t of S.terms){const o=byId[t.room];if(!o||o.skip)continue;const L=Math.max(.3,o.len)/s,D=.09/s,on=!forExport&&t.id===selT;
   let hatch='';if(!o.m.unit&&o.el<60)for(let i=1;i<o.el;i++){const x=-L/2+i*L/o.el;hatch+=`<line x1="${x}" y1="${-D/2}" x2="${x}" y2="${D/2}"/>`}
@@ -519,10 +554,10 @@ function world(k,C,forExport){
   let L=[[esc(r.name),1,'#111']];
   if(!ok)L.push(['scala mancante',0,'#111']);
   else{L.push([`${fmt(o.A,1)} m² · ${fmt(o.phi)} W${o.est?'*':''}`,0,'#111']);
-   L.push([pav?(one?`Circ. n° ${o.circ[0].num} · L. tot ${fmt(o.circ[0].L,1)} m · P ${Math.round(o.T*100)}`:`P ${Math.round(o.T*100)} · ${o.n} circuiti`):(o.nr?`${o.nr}× ${o.el} ${o.m.unit?'pz':'el.'}`:'senza radiatori'),0,'#c8371e'])}
+   L.push([pav?(one?`Circ. n° ${o.circ[0].num} · L. tot ${fmt(o.circ[0].L,1)} m · P ${Math.round(o.T*100)}`:(o.n?`P ${Math.round(o.T*100)} · ${o.n} circuiti`:'scaldato dalle adduzioni')):(o.nr?`${o.nr}× ${o.el} ${o.m.unit?'pz':'el.'}`:'senza radiatori'),0,'#c8371e'])}
   /* l'etichetta deve stare nel proprio locale: nei locali stretti va a capo e rimpicciolisce */
   const xs=r.pts.map(p=>p[0]),bw=(Math.max(...xs)-Math.min(...xs))*.9,tw=(t,b)=>t.replace(/&[a-z]+;/g,'x').length*fs*(b?.66:.56);
-  if(ok&&L.some(l=>tw(l[0],l[1])>bw)){L=[L[0],[`${fmt(o.A,1)} m²`,0,'#111'],[`${fmt(o.phi)} W${o.est?'*':''}`,0,'#111']].concat(pav?(one?[[`Circ. n° ${o.circ[0].num}`,0,'#c8371e'],[`P ${Math.round(o.T*100)}`,0,'#c8371e'],[`L. tot ${fmt(o.circ[0].L,1)} m`,0,'#c8371e']]:[[`P ${Math.round(o.T*100)}`,0,'#c8371e'],[`${o.n} circuiti`,0,'#c8371e']]):[L[2]])}
+  if(ok&&L.some(l=>tw(l[0],l[1])>bw)){L=[L[0],[`${fmt(o.A,1)} m²`,0,'#111'],[`${fmt(o.phi)} W${o.est?'*':''}`,0,'#111']].concat(pav?(one?[[`Circ. n° ${o.circ[0].num}`,0,'#c8371e'],[`P ${Math.round(o.T*100)}`,0,'#c8371e'],[`L. tot ${fmt(o.circ[0].L,1)} m`,0,'#c8371e']]:[[`P ${Math.round(o.T*100)}`,0,'#c8371e'],[o.n?`${o.n} circuiti`:'dalle adduzioni',0,'#c8371e']]):[L[2]])}
   const f=fs*Math.max(.62,Math.min(1,bw/Math.max(...L.map(l=>tw(l[0],l[1])))));
   h+=`<text x="${x}" y="${y-(L.length-1)*f*.6}" font-size="${f}" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="${3.5/k*f/fs}" paint-order="stroke" pointer-events="none">${L.map((l,i)=>`<tspan x="${x}" dy="${i?f*1.2:0}"${l[1]?` font-weight="700" font-size="${f*1.15}"`:''} fill="${l[2]}">${l[0]}</tspan>`).join('')}</text>`}
  if(!forExport)h+=drafts(k,fs,s);
@@ -1352,7 +1387,7 @@ function exportDxf(){const s=S.scale;if(!s)return msg('Calibra prima la scala: i
   if(pav){for(const o of C.res){if(o.skip||!o.T)continue;const cl=o.u.coll;for(const c of o.circ){pl('MANDATA',c.g.sup);pl('RITORNO',c.g.ret);if(o.circ.length>1){const[x,y]=c.g.c;tx('TESTI',x,y,.12,`Circ. n. ${c.num} - L ${fmt(c.L,1)} m`,'c')}}
     if(o.ta&&o.ta.t){const t=o.ta.t;pl('TERMINALI',rot(t.x,t.y,.5/s,.09/s,t.ang),1);tx('TESTI',t.x,t.y-.12/s,.1,`Termoarredo ${o.ta.tt==='idr'?'via '+(o.ta.num||''):'el.'} ${o.ta.nom} W`,'c');}}}
   else for(const t of S.terms){const o=byId[t.room];if(!o||o.skip)continue;pl('TERMINALI',rot(t.x,t.y,Math.max(.3,o.len)/s,.09/s,t.ang),1);tx('TESTI',t.x,t.y-.12/s,.1,`${o.el} ${o.m.unit?'pz':'el.'}`,'c');}
-  for(const f of C.feeds||[]){pl('MANDATA',f.sup);pl('RITORNO',f.ret)}
+  for(const f of C.feeds||[])pl(f.sup?'MANDATA':'RITORNO',f.P);
   for(const u of S.units){if(!u.coll)continue;const ut=C.tot.units.find(x=>x.u===u),nc=ut?ut.nc:0,[cx,cy]=u.coll;pl('COLLETTORE',rot(cx,cy,(.3+.05*Math.max(2,nc))/s,.09/s,u.cang||0),1);tx('COLLETTORE',cx,cy-.15/s,.15,`Collettore C${S.units.indexOf(u)+1} - ${nc} ${pav?'vie':'radiatori'}`,'c')}
   for(const r of S.rooms){const o=byId[r.id];if(r.pts.length<3||!o||o.skip)continue;
    if(S.p.tab!==false){const g=tabGeom(r,o,s),{R,rh,w1,W,H,x,y}=g;pl('TABELLE',[[x,y],[x+W,y],[x+W,y+H],[x,y+H]],1);
