@@ -396,7 +396,7 @@ function calc(){
     const Am=+(pv.amax||{})[String(o.T)]||o.T*100,dpc=k=>dp(o.Q/k,tub.d,La/k+2*d,tv);
     let n=Math.max(1,Math.ceil(o.Aa/Am-1e-9),Lm>2*d+5?Math.ceil(La/(Lm-2*d)):Math.ceil(La/Lm)+1);
     while(dpc(n)>pv.dpmax&&n<12)n++;o.Am=Am;
-    const pcs=zones(r.pts,n,Am/(pv.att/100)/(s*s),.8/(s*s)),At=pcs.reduce((a,p)=>a+ra(p),0);
+    const pcs=zones(r.pts,n,Am/(pv.att/100)/(s*s),.8/(s*s)),At=pcs.reduce((a,p)=>a+ra(p),0);o.amx=Am/(pv.att/100)/(s*s);o.n0=n;o.At0=At;
     o.circ=pcs.map(pc=>{const g=spiralGeo(pc,o.T/s,u.coll),dd=u.coll?(manh(u.coll,g.sup[0])+manh(u.coll,g.ret[0]))*s:0,L=g.len*s+dd,q=o.Q*ra(pc)/At;return{q,L,tb:tub,dp:dp(q,tub.d,L,tv),g,pc,A:ra(pc)*s*s}});
     o.n=o.circ.length;o.L=Math.max(...o.circ.map(c=>c.L));o.Ltot=o.circ.reduce((a,c)=>a+c.L,0);
     const tt=taType(r);if(tt!=='no'){const t=S.terms.find(x=>x.ta&&x.room===r.id);
@@ -435,8 +435,25 @@ function calc(){
      if(t&&ra(t)>=.3*(c.pc0?ra(c.pc0):ra(z))){if(t!==z){ch=true;c.pc0=c.pc0||z;c.pc=t;c.g=spiralGeo(t,o.T/s,o.u.coll)}keep.push(c)}else if(isCorr(o.r)||ra(z)*s*s<3){o.feedHeated=1;lost=ch=true}else keep.push(c)}
     if(lost||ch){const At=keep.reduce((a,c)=>a+ra(c.pc),0);o.circ=keep;for(const c of keep){c.A=ra(c.pc)*s*s;c.q=At?o.Q*ra(c.pc)/At:0}}}
    if(ch){for(const u of S.units){let num=1;const rs=res.filter(o=>!o.skip&&o.u===u&&o.T);for(const o of rs)for(const c of o.circ)c.num=num++;for(const o of rs)if(o.ta&&o.ta.tt==='idr')o.ta.num=num++}B=build()}return ch};
+  /* i circuiti si ridisegnano sulla superficie libera del locale (locale meno la fascia dei tubi): le chiocciole seguono il contorno */
+  const rezone=RS=>{const F=new Uint8Array(G.N);B.pipes.forEach((p,i)=>{const r=RS[i];if(r)for(const c of r.cells)F[c]=1});let ch=false;
+   for(const o of res){if(o.skip||!o.T)continue;const ri=S.rooms.indexOf(o.r);let hit=0,tot=0,i0=1e9,i1=-1,j0=1e9,j1=-1;
+    for(let c=0;c<G.N;c++){if(G.rid[c]!==ri||G.cls[c]!==2)continue;tot++;if(F[c])hit++;const i=c%G.nx,j=(c-i)/G.nx;i0=Math.min(i0,i);i1=Math.max(i1,i);j0=Math.min(j0,j);j1=Math.max(j1,j)}
+    if(!hit)continue;ch=true;const w=i1-i0+1,hh=j1-j0+1,M=new Uint8Array(w*hh);
+    for(let j=0;j<hh;j++)for(let i=0;i<w;i++){const c=(j+j0)*G.nx+i+i0;M[j*w+i]=G.rid[c]===ri&&G.cls[c]===2&&!F[c]?1:0}
+    const free=M.reduce((a,v)=>a+v,0),kmin=Math.ceil(.6/s/cs-1e-9),rects=[];
+    for(;;){const H=new Int32Array(w);let best=null;
+     for(let j=0;j<hh;j++){for(let i=0;i<w;i++)H[i]=M[j*w+i]?H[i]+1:0;const st=[];
+      for(let i=0;i<=w;i++){const v=i<w?H[i]:0;let start=i;while(st.length&&st[st.length-1][1]>=v){const[si,sv]=st.pop();const ww=i-si;if(ww>=kmin&&sv>=kmin&&(!best||ww*sv>best.a))best={a:ww*sv,i:si,j:j-sv+1,w:ww,h:sv};start=si}st.push([start,v])}}
+     if(!best||best.a*cs*cs*s*s<1)break;rects.push(best);for(let j=best.j;j<best.j+best.h;j++)for(let i=best.i;i<best.i+best.w;i++)M[j*w+i]=0}
+    let pcs=rects.map(r=>({x0:G.x0+(r.i+i0)*cs,x1:G.x0+(r.i+i0+r.w)*cs,y0:G.y0+(r.j+j0)*cs,y1:G.y0+(r.j+j0+r.h)*cs}));
+    if(!pcs.length||(isCorr(o.r)&&free<.5*tot)){o.circ=[];o.feedHeated=1;continue}
+    pcs=pcs.flatMap(p=>strips(p,Math.max(1,Math.ceil(ra(p)/o.amx-1e-6))));const fa=pcs.reduce((a,p)=>a+ra(p),0),nt=Math.max(pcs.length,Math.round(o.n0*fa/o.At0));
+    let g=0;while(pcs.length<nt&&g++<20){const b=pcs.reduce((a,p)=>ra(p)>ra(a)?p:a);pcs=pcs.filter(p=>p!==b).concat(strips(b,2))}
+    o.circ=pcs.map(pc=>({q:o.Q*ra(pc)/fa,L:0,tb:tub,dp:0,g:spiralGeo(pc,o.T/s,o.u.coll),pc,pc0:pc,A:ra(pc)*s*s}))}
+   if(ch){for(const u of S.units){let num=1;const rs=res.filter(o=>!o.skip&&o.u===u&&o.T);for(const o of rs)for(const c of o.circ)c.num=num++;for(const o of rs)if(o.ta&&o.ta.tt==='idr')o.ta.num=num++}B=build()}return ch};
   let RT=[];
-  if(!DRAG&&B.pipes.length){if(pav)trim(routeFeeds(B.pipes,B.zl,false));RT=routeFeeds(B.pipes,B.zl,true);
+  if(!DRAG&&B.pipes.length){if(pav)rezone(routeFeeds(B.pipes,B.zl,false));RT=routeFeeds(B.pipes,B.zl,true);
    for(let it=0;pav&&it<5&&RT.some(r=>r&&r.zx.length);it++){if(!trim(RT,true))break;RT=routeFeeds(B.pipes,B.zl,true)}}
   const cnt=new Int32Array(S.rooms.length);
   B.items.forEach(it=>{const ps=B.pipes.map((p,i)=>[p,i]).filter(([p])=>p.it===it.k),c=it.ref,o=it.o;let Lf=0,zx=new Set(),miss=false;
