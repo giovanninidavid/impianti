@@ -271,7 +271,7 @@ function rectsOf(pts,swap){const P=swap?pts.map(([x,y])=>[y,x]):pts,ys=[...new S
   xi.sort((a,b)=>a-b);for(let k=0;k+1<xi.length;k+=2)out.push({x0:xi[k],x1:xi[k+1],y0:ya,y1:yb})}
  let ch=true;while(ch){ch=false;outer:for(const a of out)for(const b of out)if(a!==b&&Math.abs(a.y1-b.y0)<1e-3&&Math.abs(a.x0-b.x0)<1e-3&&Math.abs(a.x1-b.x1)<1e-3){a.y1=b.y1;out=out.filter(x=>x!==b);ch=true;break outer}}
  return swap?out.map(r=>({x0:r.y0,x1:r.y1,y0:r.x0,y1:r.x1})):out}
-const ra=r=>(r.x1-r.x0)*(r.y1-r.y0);
+const ra=r=>(r.x1-r.x0)*(r.y1-r.y0);const zar=c=>c.pc&&c.pc.bm?c.ar:ra(c.pc);
 function strips(p,k){const w=p.x1-p.x0,h=p.y1-p.y0,o=[];for(let i=0;i<k;i++)o.push(w>=h?{...p,x0:p.x0+w*i/k,x1:p.x0+w*(i+1)/k}:{...p,y0:p.y0+h*i/k,y1:p.y0+h*(i+1)/k});return o}
 function zones(pts,n,amax,minA){
  const h=rectsOf(pts,false),v=rectsOf(pts,true),mn=a=>Math.min(...a.map(ra));
@@ -292,6 +292,40 @@ function spiralGeo(pc,T,coll){
 /* ---------- adduzioni: ogni tubo nella sua fila di funghi (interasse 10 cm), affiancati lungo pareti e corridoi ---------- */
 let RCACHE={},DRAG=false;
 const plen=P=>P.reduce((z,p,i)=>i?z+Math.hypot(p[0]-P[i-1][0],p[1]-P[i-1][1]):0,0);
+/* chiocciola bifilare su forma qualsiasi: il circuito è un insieme di quadrotti 2×passo; un albero a spirale (segue il bordo e si avvolge verso il centro)
+   viene percorso tutto attorno, così andata e ritorno corrono affiancati a passo costante e coprono ogni quadrotto (forme a L, ritagli lungo le adduzioni) */
+function blockGeo(M,nx,ny,X0,Y0,b,coll,ent,av){
+ const ids=[];for(let k=0;k<nx*ny;k++)if(M[k])ids.push(k);if(!ids.length)return null;
+ const T=b/2,DX=[1,0,-1,0],DY=[0,1,0,-1],inn=(i,j)=>i>=0&&j>=0&&i<nx&&j<ny&&M[j*nx+i];
+ const cx=coll?coll[0]:X0,cy=coll?coll[1]:Y0+ny*b;let e=null;
+ if(ent&&M[ent.k]&&!inn(ent.k%nx+DX[ent.d],Math.floor(ent.k/nx)+DY[ent.d]))e=ent;else for(const k of ids){const i=k%nx,j=(k-i)/nx;for(let d=0;d<4;d++){if(inn(i+DX[d],j+DY[d]))continue;const mx=X0+(i+.5+DX[d]*.5)*b,my=Y0+(j+.5+DY[d]*.5)*b,D=Math.hypot(mx-cx,my-cy);if(!e||D<e.D-1e-9)e={k,d,D}}}
+ /* albero: visita in profondità tenendo il bordo (o la spira già fatta) a sinistra */
+ const vis=new Uint8Array(nx*ny),te=new Uint8Array(nx*ny),st=[[e.k,(e.d+3)&3]];vis[e.k]=1;
+ while(st.length){const top=st[st.length-1],[k,h]=top,i=k%nx,j=(k-i)/nx;let go=-1;
+  for(const d of[(h+3)&3,h,(h+1)&3,(h+2)&3]){const ii=i+DX[d],jj=j+DY[d];if(inn(ii,jj)&&!vis[jj*nx+ii]){go=d;break}}
+  if(go<0){st.pop();continue}const n=(j+DY[go])*nx+i+DX[go];vis[n]=1;te[k]|=1<<go;te[n]|=1<<((go+2)&3);top[1]=go;st.push([n,go])}
+ /* anello dei sottoquadri (centri a passo T) attorno all'albero */
+ const W=2*nx,adj=new Map(),lk=(a,b)=>{(adj.get(a)||adj.set(a,[]).get(a)).push(b);(adj.get(b)||adj.set(b,[]).get(b)).push(a)},sc=(i,j,a,c)=>(2*j+c)*W+2*i+a;
+ for(const k of ids){if(!vis[k])continue;const i=k%nx,j=(k-i)/nx,t=te[k];
+  if(!(t&8))lk(sc(i,j,0,0),sc(i,j,1,0));if(!(t&4))lk(sc(i,j,0,0),sc(i,j,0,1));if(!(t&2))lk(sc(i,j,0,1),sc(i,j,1,1));if(!(t&1))lk(sc(i,j,1,0),sc(i,j,1,1));
+  if(t&1){lk(sc(i,j,1,0),sc(i+1,j,0,0));lk(sc(i,j,1,1),sc(i+1,j,0,1))}if(t&2){lk(sc(i,j,0,1),sc(i,j+1,0,0));lk(sc(i,j,1,1),sc(i,j+1,1,0))}}
+ const ei=e.k%nx,ej=(e.k-ei)/nx,side=[[[1,0],[1,1]],[[0,1],[1,1]],[[0,0],[0,1]],[[0,0],[1,0]]][e.d],s1=sc(ei,ej,...side[0]),s2=sc(ei,ej,...side[1]);
+ const Q=[s1];let prev=s2,cur=s1;for(let g=0;g<4*ids.length+4;g++){const nb=adj.get(cur),n=nb[0]===prev?nb[1]:nb[0];if(n===s2)break;Q.push(n);prev=cur;cur=n}Q.push(s2);
+ const pt=q=>{const a=q%W,c=(q-a)/W;return[X0+(a+.5)*T,Y0+(c+.5)*T]},ed=q=>{const p=pt(q);return[p[0]+DX[e.d]*T/2,p[1]+DY[e.d]*T/2]};
+ const h=Q.length>>1,simp=P=>P.filter((q,k)=>k===0||k===P.length-1||!((Math.abs(P[k-1][0]-q[0])<1e-9&&Math.abs(P[k+1][0]-q[0])<1e-9)||(Math.abs(P[k-1][1]-q[1])<1e-9&&Math.abs(P[k+1][1]-q[1])<1e-9)));
+ const sup=simp([ed(s1),...Q.slice(0,h+1).map(pt)]),ret=simp([ed(s2),...Q.slice(h).reverse().map(pt)]);
+ /* etichetta nel quadrotto più interno */
+ const dd=new Int16Array(nx*ny).fill(-1),qq=[];for(const k of ids){const i=k%nx,j=(k-i)/nx;if([0,1,2,3].some(d=>!inn(i+DX[d],j+DY[d]))){dd[k]=0;qq.push(k)}}
+ for(let p=0;p<qq.length;p++){const k=qq[p],i=k%nx,j=(k-i)/nx;for(let d=0;d<4;d++){const ii=i+DX[d],jj=j+DY[d];if(inn(ii,jj)&&dd[jj*nx+ii]<0){dd[jj*nx+ii]=dd[k]+1;qq.push(jj*nx+ii)}}}
+ const mi=ids.reduce((a,k)=>a+k%nx,0)/ids.length,mj=ids.reduce((a,k)=>a+Math.floor(k/nx),0)/ids.length;
+ const lb=ids.reduce((a,k)=>{const sc2=dd[k]*10-Math.hypot(k%nx-mi,Math.floor(k/nx)-mj)-(av&&Math.abs(X0+(k%nx+.5)*b-av.x)<av.rx&&Math.abs(Y0+(Math.floor(k/nx)+.5)*b-av.y)<av.ry?1e4:0);return sc2>a[1]?[k,sc2]:a},[ids[0],-1e9])[0];
+ const cand=ids.map(k=>[dd[k]*10-Math.hypot(k%nx-mi,Math.floor(k/nx)-mj),k]).sort((a,b)=>b[0]-a[0]).slice(0,120).map(([,k])=>[X0+(k%nx+.5)*b,Y0+(Math.floor(k/nx)+.5)*b]);
+ return{e:{k:e.k,d:e.d},sup,ret,len:plen(sup)+plen(ret),c:[X0+(lb%nx+.5)*b,Y0+(Math.floor(lb/nx)+.5)*b],cand}}
+/* quadrotti → rettangoli per riga (per il percorso delle adduzioni) e riquadro d'ingombro */
+function blkRects(M,nx,ny,X0,Y0,b){const rs=[];let x0=1e18,y0=1e18,x1=-1e18,y1=-1e18;
+ for(let j=0;j<ny;j++){let i=0;while(i<nx){if(!M[j*nx+i]){i++;continue}let k=i;while(k+1<nx&&M[j*nx+k+1])k++;const r={x0:X0+i*b,x1:X0+(k+1)*b,y0:Y0+j*b,y1:Y0+(j+1)*b};rs.push(r);x0=Math.min(x0,r.x0);x1=Math.max(x1,r.x1);y0=Math.min(y0,r.y0);y1=Math.max(y1,r.y1);i=k+1}}
+ return{x0,x1,y0,y1,rs}}
+function blkCirc(M,nx,ny,X0,Y0,b,coll,ent,av){let n=0;for(const v of M)n+=v;const pc=blkRects(M,nx,ny,X0,Y0,b);pc.bm={M,nx,ny,X0,Y0,b};return{pc,ar:n*b*b,g:blockGeo(M,nx,ny,X0,Y0,b,coll,ent,av)}}
 function feedGrid(){const s=S.scale,key=JSON.stringify([s,S.rooms.map(r=>r.pts)]);if(RCACHE.gk===key)return RCACHE.g;
  let x0=1e18,y0=1e18,x1=-1e18,y1=-1e18;S.rooms.forEach(r=>r.pts.forEach(p=>{x0=Math.min(x0,p[0]);y0=Math.min(y0,p[1]);x1=Math.max(x1,p[0]);y1=Math.max(y1,p[1])}));
  const mg=.4/s;x0-=mg;y0-=mg;x1+=mg;y1+=mg;let cs=.1/s;while(((x1-x0)/cs)*((y1-y0)/cs)>4e5)cs*=1.25;
@@ -307,11 +341,11 @@ function feedGrid(){const s=S.scale,key=JSON.stringify([s,S.rooms.map(r=>r.pts)]
  const g={x0,y0,cs,nx,ny,N,cls,rid};RCACHE.gk=key;RCACHE.g=g;return g}
 function routeFeeds(pipes,zl,hard){
  const s=S.scale;if(!s||!pipes.length)return[];
- const key=JSON.stringify([hard,s,S.rooms.map(r=>r.pts),zl.map(z=>[z.x0,z.x1,z.y0,z.y1]),pipes.map(p=>[p.s,p.t,p.d,p.own,p.it,p.room])]);
+ const key=JSON.stringify([hard,s,S.rooms.map(r=>r.pts),zl.map(z=>[z.x0,z.x1,z.y0,z.y1,z.rs?z.rs.length:0]),pipes.map(p=>[p.s,p.t,p.d,p.own,p.it,p.room])]);
  const RM=RCACHE.m||(RCACHE.m=new Map());if(RM.has(key))return RM.get(key);
  const G=feedGrid(),{x0,y0,cs,nx,ny,N,cls}=G,cx=i=>x0+(i+.5)*cs,cy=j=>y0+(j+.5)*cs,ci=x=>Math.max(0,Math.min(nx-1,Math.floor((x-x0)/cs))),cj=y=>Math.max(0,Math.min(ny-1,Math.floor((y-y0)/cs)));
  const zid=new Int16Array(N).fill(-1),zdep=new Float32Array(N),sh=hard?.045/s:0;
- zl.forEach((z,k)=>{for(let j=cj(z.y0);j<=cj(z.y1);j++){const y=cy(j);if(y<=z.y0+sh||y>=z.y1-sh)continue;for(let i=ci(z.x0);i<=ci(z.x1);i++){const x=cx(i);if(x>z.x0+sh&&x<z.x1-sh){zid[j*nx+i]=k;zdep[j*nx+i]=Math.min(x-z.x0,z.x1-x,y-z.y0,z.y1-y)*s}}}});
+ zl.forEach((Z,k)=>{for(const z of Z.rs||[Z])for(let j=cj(z.y0);j<=cj(z.y1);j++){const y=cy(j);if(y<=z.y0+sh||y>=z.y1-sh)continue;for(let i=ci(z.x0);i<=ci(z.x1);i++){const x=cx(i);if(x>z.x0+sh&&x<z.x1-sh){zid[j*nx+i]=k;zdep[j*nx+i]=Math.min(x-Z.x0,Z.x1-x,y-Z.y0,Z.y1-y)*s}}}});
  const near=new Uint8Array(N),rn=Math.ceil(.35/s/cs),corr=S.rooms.map(r=>isCorr(r));
  for(const p of pipes){const i0=ci(p.c[0]),j0=cj(p.c[1]);for(let j=Math.max(0,j0-rn);j<=Math.min(ny-1,j0+rn);j++)for(let i=Math.max(0,i0-rn*2);i<=Math.min(nx-1,i0+rn*2);i++)near[j*nx+i]=1}
  const DX=[1,0,-1,0],DY=[0,1,0,-1],g=new Float32Array(N*4),pv=new Int32Array(N*4);
@@ -428,33 +462,73 @@ function calc(){
      it.k=items.indexOf(it);pipes.push({it:it.k,c:u.coll,s:[o[0]-nv[0]*.03/s,o[1]-nv[1]*.03/s],t:it.a,d:dir(it.a,it.a1),own:it.own,room:S.rooms.indexOf(it.o.r),sup:1},{it:it.k,c:u.coll,s:[o[0]+nv[0]*.03/s,o[1]+nv[1]*.03/s],t:it.b,d:dir(it.b,it.b1),own:it.own,room:S.rooms.indexOf(it.o.r)})})}
    return{zl,zc,items,pipes}};
   let B=build();
+  /* l'etichetta del circuito sta lontano dal nome del locale */
+  const AV=o=>{const[x,y]=cent(o.r.pts);return{x,y:y-.05/s,rx:1.7/s,ry:.85/s}};
   const trim=(RS,only)=>{const byZ=B.zl.map(()=>[]);
-   B.pipes.forEach((p,i)=>{const r=RS[i];if(!r||(only&&!r.zx.length))return;for(const c of r.cells){const ii=c%G.nx,pt=[G.x0+(ii+.5)*cs,G.y0+((c-ii)/G.nx+.5)*cs];for(let z=0;z<B.zl.length;z++){if(z===p.own||[].concat(p.own).includes(z))continue;const Z=B.zl[z];if(pt[0]>Z.x0&&pt[0]<Z.x1&&pt[1]>Z.y0&&pt[1]<Z.y1)byZ[z].push(pt)}}});
+   B.pipes.forEach((p,i)=>{const r=RS[i];if(!r||(only&&!r.zx.length))return;for(const c of r.cells){const ii=c%G.nx,pt=[G.x0+(ii+.5)*cs,G.y0+((c-ii)/G.nx+.5)*cs];for(let z=0;z<B.zl.length;z++){if(z===p.own||[].concat(p.own).includes(z))continue;const Z=B.zl[z];if(pt[0]>Z.x0&&pt[0]<Z.x1&&pt[1]>Z.y0&&pt[1]<Z.y1&&(!Z.rs||Z.rs.some(R=>pt[0]>R.x0&&pt[0]<R.x1&&pt[1]>R.y0&&pt[1]<R.y1)))byZ[z].push(pt)}}});
    let ch=false;for(const o of res){if(o.skip||!o.T)continue;const keep=[];let lost=false;
-    for(const c of o.circ){const z=c.pc,pts=byZ[c.zi];if(!pts.length){keep.push(c);continue}const t=trimZone(z,pts,cs,.6/s);
+    for(const c of o.circ){const z=c.pc,pts=byZ[c.zi];if(!pts.length){keep.push(c);continue}
+     if(z.bm){const{M,nx,ny,X0,Y0,b}=z.bm,Mq=M.slice(),m=cs*.5;for(const[x,y]of pts){for(const[dx,dy]of[[m,0],[-m,0],[0,m],[0,-m],[0,0]]){const i=Math.floor((x+dx-X0)/b),j=Math.floor((y+dy-Y0)/b);if(i>=0&&j>=0&&i<nx&&j<ny)Mq[j*nx+i]=0}}
+      /* resta la parte connessa più grande */
+      const lab=new Int32Array(nx*ny).fill(-1);let big=null;for(let k=0;k<nx*ny;k++){if(!Mq[k]||lab[k]>=0)continue;const qq=[k];lab[k]=k;for(let p=0;p<qq.length;p++){const kk=qq[p],i=kk%nx,j=(kk-i)/nx;for(const[di,dj]of[[1,0],[-1,0],[0,1],[0,-1]]){const ii=i+di,jj=j+dj;if(ii<0||jj<0||ii>=nx||jj>=ny)continue;const n=jj*nx+ii;if(Mq[n]&&lab[n]<0){lab[n]=k;qq.push(n)}}}if(!big||qq.length>big.length)big=qq}
+      const c0=c.ar0||c.ar;if(big&&big.length*b*b>=.3*c0&&big.length*b*b*s*s>=1){const Mb=new Uint8Array(nx*ny);for(const k of big)Mb[k]=1;const nc=blkCirc(Mb,nx,ny,X0,Y0,b,o.u.coll,null,AV(o));c.ar0=c0;c.pc=nc.pc;c.g=nc.g;c.ar=nc.ar;ch=true;keep.push(c)}
+      else if(isCorr(o.r)){o.feedHeated=1;lost=ch=true}else{lost=ch=true}continue}
+     const t=trimZone(z,pts,cs,.6/s);
      if(t&&ra(t)>=.3*(c.pc0?ra(c.pc0):ra(z))){if(t!==z){ch=true;c.pc0=c.pc0||z;c.pc=t;c.g=spiralGeo(t,o.T/s,o.u.coll)}keep.push(c)}else if(isCorr(o.r)||ra(z)*s*s<3){o.feedHeated=1;lost=ch=true}else keep.push(c)}
-    if(lost||ch){const At=keep.reduce((a,c)=>a+ra(c.pc),0);o.circ=keep;for(const c of keep){c.A=ra(c.pc)*s*s;c.q=At?o.Q*ra(c.pc)/At:0}}}
+    if(lost||ch){const At=keep.reduce((a,c)=>a+zar(c),0);o.circ=keep;for(const c of keep){c.A=zar(c)*s*s;c.q=At?o.Q*zar(c)/At:0}}}
    if(ch){for(const u of S.units){let num=1;const rs=res.filter(o=>!o.skip&&o.u===u&&o.T);for(const o of rs)for(const c of o.circ)c.num=num++;for(const o of rs)if(o.ta&&o.ta.tt==='idr')o.ta.num=num++}B=build()}return ch};
   /* i circuiti si ridisegnano sulla superficie libera del locale (locale meno la fascia dei tubi): le chiocciole seguono il contorno */
   const rezone=RS=>{const F=new Uint8Array(G.N);B.pipes.forEach((p,i)=>{const r=RS[i];if(r)for(const c of r.cells)F[c]=1});let ch=false;
    for(const o of res){if(o.skip||!o.T)continue;const ri=S.rooms.indexOf(o.r);let hit=0,tot=0,i0=1e9,i1=-1,j0=1e9,j1=-1;
     for(let c=0;c<G.N;c++){if(G.rid[c]!==ri||G.cls[c]!==2)continue;tot++;if(F[c])hit++;const i=c%G.nx,j=(c-i)/G.nx;i0=Math.min(i0,i);i1=Math.max(i1,i);j0=Math.min(j0,j);j1=Math.max(j1,j)}
-    if(!hit)continue;ch=true;const w=i1-i0+1,hh=j1-j0+1,M=new Uint8Array(w*hh);
-    for(let j=0;j<hh;j++)for(let i=0;i<w;i++){const c=(j+j0)*G.nx+i+i0;M[j*w+i]=G.rid[c]===ri&&G.cls[c]===2&&!F[c]?1:0}
-    const free=M.reduce((a,v)=>a+v,0),kmin=Math.ceil(.6/s/cs-1e-9),rects=[];
-    for(;;){const H=new Int32Array(w);let best=null;
-     for(let j=0;j<hh;j++){for(let i=0;i<w;i++)H[i]=M[j*w+i]?H[i]+1:0;const st=[];
-      for(let i=0;i<=w;i++){const v=i<w?H[i]:0;let start=i;while(st.length&&st[st.length-1][1]>=v){const[si,sv]=st.pop();const ww=i-si;if(ww>=kmin&&sv>=kmin&&(!best||ww*sv>best.a))best={a:ww*sv,i:si,j:j-sv+1,w:ww,h:sv};start=si}st.push([start,v])}}
-     if(!best||best.a*cs*cs*s*s<2)break;rects.push(best);for(let j=best.j;j<best.j+best.h;j++)for(let i=best.i;i<best.i+best.w;i++)M[j*w+i]=0}
-    let pcs=rects.map(r=>({x0:G.x0+(r.i+i0)*cs,x1:G.x0+(r.i+i0+r.w)*cs,y0:G.y0+(r.j+j0)*cs,y1:G.y0+(r.j+j0+r.h)*cs}));
-    if(!pcs.length||(isCorr(o.r)&&free<.5*tot)){o.circ=[];o.feedHeated=1;continue}
-    pcs=pcs.flatMap(p=>strips(p,Math.max(1,Math.ceil(ra(p)/o.amx-1e-6))));const fa=pcs.reduce((a,p)=>a+ra(p),0),nt=Math.max(pcs.length,Math.round(o.n0*fa/o.At0));
-    let g=0;while(pcs.length<nt&&g++<20){const b=pcs.reduce((a,p)=>ra(p)>ra(a)?p:a);pcs=pcs.filter(p=>p!==b).concat(strips(b,2))}
-    o.circ=pcs.map(pc=>({q:o.Q*ra(pc)/fa,L:0,tb:tub,dp:0,g:spiralGeo(pc,o.T/s,o.u.coll),pc,pc0:pc,A:ra(pc)*s*s}))}
+    if(!tot)continue;ch=true;const b=2*o.T/s,ex=(b/cs)**2;let Bk=null;
+    /* griglia dei quadrotti (2 × passo): si sceglie lo sfasamento che ne lascia liberi di più */
+    for(const ox of[0,b/2])for(const oy of[0,b/2]){const X0=G.x0+i0*cs-ox,Y0=G.y0+j0*cs-oy,nbx=Math.ceil(((i1-i0+1)*cs+ox)/b),nby=Math.ceil(((j1-j0+1)*cs+oy)/b),N=nbx*nby,tc=new Uint16Array(N),fc=new Uint16Array(N);
+     for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){const bi=Math.floor((G.x0+(i+.5)*cs-X0)/b),bj=Math.floor((G.y0+(j+.5)*cs-Y0)/b);if(bi<0||bj<0||bi>=nbx||bj>=nby)continue;const k=bj*nbx+bi,c=j*G.nx+i;tc[k]++;if(G.rid[c]===ri&&G.cls[c]===2&&!F[c])fc[k]++}
+     const M=new Uint8Array(N);let n=0;for(let k=0;k<N;k++)if(fc[k]===tc[k]&&tc[k]>=ex*.85-1e-9){M[k]=1;n++}if(!Bk||n>Bk.n)Bk={X0,Y0,nbx,nby,N,M,n,b,ri,i0,i1,j0,j1}}
+    o.bk=Bk;
+    const{X0,Y0,nbx,nby,N,M}=Bk,ba=b*b;
+    if(!Bk.n||(isCorr(o.r)&&Bk.n*ba<.5*tot*cs*cs)){o.circ=[];o.feedHeated=1;continue}
+    /* rettangoli più grandi possibile, poi strisce fino alla superficie massima del circuito */
+    const R=M.slice(),kmin=Math.max(1,Math.ceil(.6/s/b-1e-9)),rects=[];
+    for(;;){const H=new Int32Array(nbx);let best=null;
+     for(let j=0;j<nby;j++){for(let i=0;i<nbx;i++)H[i]=R[j*nbx+i]?H[i]+1:0;const st=[];
+      for(let i=0;i<=nbx;i++){const v=i<nbx?H[i]:0;let start=i;while(st.length&&st[st.length-1][1]>=v){const[si,sv]=st.pop();const ww=i-si;if(ww>=kmin&&sv>=kmin&&(!best||ww*sv>best.a))best={a:ww*sv,i:si,j:j-sv+1,w:ww,h:sv};start=si}st.push([start,v])}}
+     if(!best||best.a*ba*s*s<2)break;rects.push(best);for(let j=best.j;j<best.j+best.h;j++)for(let i=best.i;i<best.i+best.w;i++)R[j*nbx+i]=0}
+    const cut=(r,k)=>{const o2=[],hz=r.w>=r.h,L=hz?r.w:r.h;let a0=0;for(let q=1;q<=k;q++){const a1=Math.round(L*q/k);if(a1>a0)o2.push(hz?{i:r.i+a0,j:r.j,w:a1-a0,h:r.h,a:(a1-a0)*r.h}:{i:r.i,j:r.j+a0,w:r.w,h:a1-a0,a:r.w*(a1-a0)});a0=a1}return o2};
+    let pcs=rects.flatMap(r=>cut(r,Math.max(1,Math.ceil(r.a*ba/o.amx-1e-6))));const nt=Math.max(pcs.length,Math.round(o.n0*Bk.n*ba/o.At0));
+    let g=0;while(pcs.length<nt&&g++<20){const bb=pcs.reduce((a,p)=>p.a>a.a?p:a);if(Math.max(bb.w,bb.h)<2)break;pcs=pcs.filter(p=>p!==bb).concat(cut(bb,2))}
+    /* i ritagli liberi rimasti si uniscono al circuito confinante: la chiocciola segue il contorno */
+    const lab=new Int16Array(N).fill(-1),qu=[];pcs.forEach((r,q)=>{for(let j=r.j;j<r.j+r.h;j++)for(let i=r.i;i<r.i+r.w;i++){lab[j*nbx+i]=q;qu.push(j*nbx+i)}});
+    const grow=qq=>{for(let p=0;p<qq.length;p++){const k=qq[p],i=k%nbx,j=(k-i)/nbx;for(const[di,dj]of[[1,0],[-1,0],[0,1],[0,-1]]){const ii=i+di,jj=j+dj;if(ii<0||jj<0||ii>=nbx||jj>=nby)continue;const n=jj*nbx+ii;if(M[n]&&lab[n]<0){lab[n]=lab[k];qq.push(n)}}}};
+    grow(qu);let np=pcs.length;
+    for(let k=0;k<N;k++){if(!M[k]||lab[k]>=0)continue;lab[k]=np;const qq=[k];grow(qq);if(qq.length*ba*s*s<1.5)for(const c of qq)lab[c]=-2;else np++}
+    const cir=[];for(let q=0;q<np;q++){const Mq=new Uint8Array(N);let n=0;for(let k=0;k<N;k++)if(lab[k]===q){Mq[k]=1;n++}if(n)cir.push(blkCirc(Mq,nbx,nby,X0,Y0,b,o.u.coll,null,AV(o)))}
+    const fa=cir.reduce((a,c)=>a+c.ar,0);
+    o.circ=cir.map(c=>({q:o.Q*c.ar/fa,L:0,tb:tub,dp:0,g:c.g,pc:c.pc,pc0:c.pc,ar:c.ar,A:c.ar*s*s}))}
    if(ch){for(const u of S.units){let num=1;const rs=res.filter(o=>!o.skip&&o.u===u&&o.T);for(const o of rs)for(const c of o.circ)c.num=num++;for(const o of rs)if(o.ta&&o.ta.tt==='idr')o.ta.num=num++}B=build()}return ch};
+  /* ultimo passo: i quadrotti rimasti liberi dopo il percorso definitivo vanno al circuito confinante (l'attacco non si sposta) */
+  const fill=RS=>{const F=new Uint8Array(G.N);B.pipes.forEach((p,i)=>{const r=RS[i];if(r)for(const c of r.cells)F[c]=1});
+   for(const o of res){const K=o.bk;if(o.skip||!o.T||!K||!o.circ.length||!o.circ.every(c=>c.pc.bm&&c.pc.bm.X0===K.X0&&c.pc.bm.Y0===K.Y0&&c.g&&c.g.e))continue;
+    const{X0,Y0,nbx,nby,N,b,ri,i0,i1,j0,j1}=K,ex=(b/cs)**2,tc=new Uint16Array(N),fc=new Uint16Array(N);
+    for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){const bi=Math.floor((G.x0+(i+.5)*cs-X0)/b),bj=Math.floor((G.y0+(j+.5)*cs-Y0)/b);if(bi<0||bj<0||bi>=nbx||bj>=nby)continue;const k=bj*nbx+bi,c=j*G.nx+i;tc[k]++;if(G.rid[c]===ri&&G.cls[c]===2&&!F[c])fc[k]++}
+    const lab=new Int16Array(N).fill(-1),qu=[];
+    o.circ.forEach((c,q)=>{const M=c.pc.bm.M;for(let k=0;k<N;k++)if(M[k]){lab[k]=q;qu.push(k)}});
+    o.circ.forEach(c=>{const e=c.g.e,i=e.k%nbx+[1,0,-1,0][e.d],j=Math.floor(e.k/nbx)+[0,1,0,-1][e.d];if(i>=0&&j>=0&&i<nbx&&j<nby&&lab[j*nbx+i]<0)lab[j*nbx+i]=-3});
+    const add=new Set(),bud=o.circ.map(c=>{const it=B.items.find(x=>x.ref===c);let Lf=0;if(it)B.pipes.forEach((p,i)=>{if(p.it===it.k&&RS[i])Lf+=plen(RS[i].P)*s});return pv.lmax-.5-c.g.len*s-Lf});
+    for(let p=0;p<qu.length;p++){const k=qu[p],i=k%nbx,j=(k-i)/nbx;for(const[di,dj]of[[1,0],[-1,0],[0,1],[0,-1]]){const ii=i+di,jj=j+dj;if(ii<0||jj<0||ii>=nbx||jj>=nby)continue;const n=jj*nbx+ii,q=lab[k];
+     if(lab[n]===-1&&fc[n]===tc[n]&&tc[n]>=ex*.85-1e-9&&bud[q]>=2*b*s){bud[q]-=2*b*s;lab[n]=q;add.add(q);qu.push(n)}}}
+    if(!add.size)continue;
+    for(const q of add){const c=o.circ[q],M=new Uint8Array(N);for(let k=0;k<N;k++)if(lab[k]===q)M[k]=1;const g0=c.g,nc=blkCirc(M,nbx,nby,X0,Y0,b,o.u.coll,g0.e,AV(o));
+     if(!nc.g||Math.hypot(nc.g.sup[0][0]-g0.sup[0][0],nc.g.sup[0][1]-g0.sup[0][1])>1e-6||Math.hypot(nc.g.ret[0][0]-g0.ret[0][0],nc.g.ret[0][1]-g0.ret[0][1])>1e-6)continue;
+     c.pc=nc.pc;c.g=nc.g;c.ar=nc.ar}
+    const At=o.circ.reduce((a,c)=>a+zar(c),0);for(const c of o.circ){c.A=zar(c)*s*s;c.q=o.Q*zar(c)/At}}};
   let RT=[];
   if(!DRAG&&B.pipes.length){if(pav)rezone(routeFeeds(B.pipes,B.zl,false));RT=routeFeeds(B.pipes,B.zl,true);
-   for(let it=0;pav&&it<5&&RT.some(r=>r&&r.zx.length);it++){if(!trim(RT,true))break;RT=routeFeeds(B.pipes,B.zl,true)}}
+   /* i circuiti si rifanno sul percorso definitivo dei tubi, così non restano vuoti tra le adduzioni */
+   if(pav){rezone(RT);RT=routeFeeds(B.pipes,B.zl,true)}
+   for(let it=0;pav&&it<5&&RT.some(r=>r&&r.zx.length);it++){if(!trim(RT,true))break;RT=routeFeeds(B.pipes,B.zl,true)}
+   if(pav)fill(RT)}
   const cnt=new Int32Array(S.rooms.length);
   B.items.forEach(it=>{const ps=B.pipes.map((p,i)=>[p,i]).filter(([p])=>p.it===it.k),c=it.ref,o=it.o;let Lf=0,zx=new Set(),miss=false;
    for(const[p,i]of ps){const r=RT[i];let P=r?r.P:null;if(!P){if(!DRAG)miss=true;P=[p.s,[p.s[0],p.t[1]],p.t]}else{r.zx.forEach(z=>zx.add(z));for(const cc of r.cells){const ri=G.rid[cc];if(ri>=0&&G.cls[cc]===2)cnt[ri]++}}
@@ -652,7 +726,12 @@ function world(k,C,forExport){
 </g>`;{const[cx,cy]=cent(o.r.pts),nx=-Math.sin(t.ang),ny=Math.cos(t.ang),sg=((cx-t.x)*nx+(cy-t.y)*ny)>0?1:-1,ix=nx*sg,iy=ny*sg,vert=Math.abs(ix)>.7,f2=fs*.75;
   const lx=t.x+ix*.14/s,ly=t.y+iy*.14/s+(vert?((cy>t.y)?-f2*1.4:f2*.9):(iy>0?f2:-f2*1.4)),an=vert?(ix>0?'start':'end'):'middle';
   h+=`<text x="${lx}" y="${ly}" font-size="${f2}" text-anchor="${an}" fill="#c8371e" font-weight="700" stroke="#fff" stroke-width="${3/k}" paint-order="stroke" pointer-events="none"><tspan x="${lx}">Termoarredo</tspan><tspan x="${lx}" dy="${f2*1.1}">${T.tt==='idr'?(T.num?'via '+T.num+' · ':''):'el. '}${T.nom} W</tspan></text>`}}
- if(S.p.sys==='pav'&&s)for(const o of C.res){if(o.skip||!o.circ||o.circ.length<2)continue;for(const c of o.circ){const[x,y]=c.g.c;
+ if(S.p.sys==='pav'&&s)for(const o of C.res){if(o.skip||!o.circ||o.circ.length<2)continue;
+  /* etichette dei circuiti: fuori dal nome del locale e senza sovrapporsi tra loro */
+  const[rx,ry]=cent(o.r.pts),R=Math.max(.24/s,fs*1.05),top=ry-2.3*fs-2*R,bot=ry+1.6*fs,used=[];
+  const free=([x,y])=>!(Math.abs(x-rx)<7*fs&&y>top-1.5*fs&&y<bot+fs)&&!used.some(([u,v])=>Math.abs(u-x)<6*fs&&Math.abs(v-y)<2.6*fs);
+  for(const c of o.circ){c.lp=(c.g.cand||[]).find(free)||c.g.c;used.push(c.lp)}
+  for(const c of o.circ){const[x,y]=c.lp;
   h+=`<text x="${x}" y="${y}" font-size="${fs*.9}" text-anchor="middle" fill="#1f3f9f" font-weight="700" stroke="#fff" stroke-width="${3.5/k}" paint-order="stroke" pointer-events="none"><tspan x="${x}">${esc(sigOf(o,c))} · via ${c.num}</tspan><tspan x="${x}" dy="${fs*1.1}">L. tot ${fmt(c.L,1)} m</tspan></text>`}}
  for(const u of S.units){if(!u.coll)continue;const[cx,cy]=u.coll,ut=C.tot.units.find(x=>x.u===u),nc=ut?ut.nc:0,many=S.units.length>1,cw=s?(.3+.05*Math.max(2,nc))/s:40,ch=s?.09/s:10,ca=(u.cang||0)*180/Math.PI;
   h+=`<g data-c="${u.id}" style="cursor:move"><g transform="rotate(${ca} ${cx} ${cy})"><rect x="${cx-cw/2}" y="${cy-ch/2}" width="${cw}" height="${ch}" fill="#111" stroke="#fff" stroke-width="${1/k}"/><path d="M${cx-cw/2},${cy+ch/2}L${cx+cw/2},${cy-ch/2}" stroke="#fff" stroke-width="${1/k}"/></g><text x="${cx}" y="${cy-Math.max(ch,cw*Math.abs(Math.sin(u.cang||0)))/2-6/k}" font-size="${fs}" text-anchor="middle" font-weight="700" fill="#111" stroke="#fff" stroke-width="${3/k}" paint-order="stroke">Collettore C${S.units.indexOf(u)+1}${many?' '+esc(u.name):''} · ${nc} ${S.p.sys==='pav'?'circuiti':'attacchi'}${S.p.sys==='pav'&&ut&&ut.tv?' · '+fmt(ut.tv,1)+' °C':''}</text></g>`}
@@ -1559,7 +1638,7 @@ function exportDxf(){const s=S.scale;if(!s)return msg('Calibra prima la scala: i
    const nl=CE2.lnum?.[i.id],nc=CE2.ctl?.get(i.id),tag=nl?String(nl):nc&&nc.length?nc.map(id=>CE2.lnum[id]).join(','):'';tx('ELETTRICO',i.x,i.y-.18/s,.1,(d.n.split(' ')[0])+(tag?' '+tag:'')+(i.lab?' '+i.lab:''),'c')}
   for(const r of S.rooms)if(r.pts.length>2){const[x,y]=cent(r.pts);tx('TESTI',x,y,.2,r.name,'c')}}
  else{const byId=Object.fromEntries(C.res.map(o=>[o.r.id,o])),pav=S.p.sys==='pav';
-  if(pav){for(const o of C.res){if(o.skip||!o.T)continue;const cl=o.u.coll;for(const c of o.circ){pl('MANDATA',c.g.sup);pl('RITORNO',c.g.ret);if(o.circ.length>1){const[x,y]=c.g.c;tx('TESTI',x,y,.12,`Circ. n. ${c.num} - L ${fmt(c.L,1)} m`,'c')}}
+  if(pav){for(const o of C.res){if(o.skip||!o.T)continue;const cl=o.u.coll;for(const c of o.circ){pl('MANDATA',c.g.sup);pl('RITORNO',c.g.ret);if(o.circ.length>1){const[x,y]=c.lp||c.g.c;tx('TESTI',x,y,.12,`Circ. n. ${c.num} - L ${fmt(c.L,1)} m`,'c')}}
     if(o.ta&&o.ta.t){const t=o.ta.t;pl('TERMINALI',rot(t.x,t.y,.5/s,.09/s,t.ang),1);tx('TESTI',t.x,t.y-.12/s,.1,`Termoarredo ${o.ta.tt==='idr'?'via '+(o.ta.num||''):'el.'} ${o.ta.nom} W`,'c');}}}
   else for(const t of S.terms){const o=byId[t.room];if(!o||o.skip)continue;pl('TERMINALI',rot(t.x,t.y,Math.max(.3,o.len)/s,.09/s,t.ang),1);tx('TESTI',t.x,t.y-.12/s,.1,`${o.el} ${o.m.unit?'pz':'el.'}`,'c');}
   for(const f of C.feeds||[])pl(f.sup?'MANDATA':'RITORNO',f.P);
