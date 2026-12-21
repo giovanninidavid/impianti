@@ -185,7 +185,7 @@ const TUBI=[{n:'14×2',D:.014,d:.010},{n:'16×2',D:.016,d:.012},{n:'17×2',D:.01
 const MAT=[{id:'pex',n:'PE-X / PE-RT (λ 0,35)',l:.35},{id:'mul',n:'Multistrato PE-X/Al (λ 0,43)',l:.43}];
 const SOTTO={risc:{n:'Locale riscaldato',tu:()=>20,rmin:()=>.75},nonr:{n:'Locale non riscaldato',tu:()=>10,rmin:()=>1.25},terr:{n:'Terreno / vespaio',tu:()=>10,rmin:()=>1.25},est:{n:'Aria esterna (porticato)',tu:()=>S.p.te,rmin:()=>S.p.te>=0?1.25:S.p.te>=-5?1.5:2}};
 const UCOL=['#1f5fa8','#2d7a4a','#7a3e9d','#b0681a','#0f7c86','#8a2d52'];
-const PDEF={tm:40,auto:true,dt:5,lmax:120,att:90,tubo:'17×2',mat:'pex',fin:'cer',su:.045,le:1.2,tmin:.1,tmaxp:.1,p10:true,pst:.1,pba:.1,pann:'pannello isolante a funghi 30 mm',sins:.03,lins:.034,sotto:'risc',dpmax:25,amax:{'0.05':5,'0.075':7.5,'0.1':10,'0.15':15,'0.2':18,'0.25':20,'0.3':20}};
+const PDEF={tm:40,auto:true,dt:5,lmax:100,att:90,tubo:'17×2',mat:'pex',fin:'cer',su:.045,le:1.2,tmin:.1,tmaxp:.1,p10:true,pst:.1,pba:.1,pann:'pannello isolante a funghi 30 mm',sins:.03,lins:.034,sotto:'risc',dpmax:25,amax:{'0.05':5,'0.075':7.5,'0.1':10,'0.15':15,'0.2':18,'0.25':20,'0.3':20}};
 const CITTA=[['Aosta',-10],['Bari',0],['Bologna',-5],['Bolzano',-15],['Cagliari',3],['Firenze',0],['Genova',0],["L'Aquila",-5],['Milano',-5],['Napoli',2],['Palermo',5],['Perugia',-2],['Roma',0],['Torino',-8],['Trento',-12],['Trieste',-5],['Venezia',-5]];
 
 /* ---------- pianta di esempio ---------- */
@@ -218,7 +218,7 @@ function migrate(v){
  if(!v.el)v.el=elDefault();if(!v.mode)v.mode='term';if(!v.el.req)v.el.req=JSON.parse(JSON.stringify(REQ0));
  if(!v.units){v.units=[{id:'u1',name:'Unità 1',coll:v.coll||null}];v.rooms.forEach(r=>r.unit='u1')}
  delete v.coll;if(!v.act||!v.units.some(u=>u.id===v.act))v.act=v.units[0].id;
- v.p.pav={...JSON.parse(JSON.stringify(PDEF)),...v.p.pav};if(!TUBI.some(t=>t.n===v.p.pav.tubo))v.p.pav.tubo='17×2';if(!v.p.pav.p10){v.p.pav.p10=true;v.p.pav.tmin=.1;v.p.pav.tmaxp=.1}
+ v.p.pav={...JSON.parse(JSON.stringify(PDEF)),...v.p.pav};if(!v.p.pav.l100){v.p.pav.l100=1;if(v.p.pav.lmax===120)v.p.pav.lmax=100}if(!TUBI.some(t=>t.n===v.p.pav.tubo))v.p.pav.tubo='17×2';if(!v.p.pav.p10){v.p.pav.p10=true;v.p.pav.tmin=.1;v.p.pav.tmaxp=.1}
  if(!v.cart)v.cart={};v.rooms.forEach(r=>{if(!v.units.some(u=>u.id===r.unit))r.unit=v.units[0].id});return v}
 function load(){
  try{const v=window.claude?.hot?.data; if(v&&v.rooms) return migrate(v);}catch(e){}
@@ -232,6 +232,15 @@ function doUndo(){const t=undo.pop();if(!t)return msg('Niente da annullare.');co
 const room=id=>S.rooms.find(r=>r.id===id);
 const unitOf=r=>S.units.find(u=>u.id===r.unit)||S.units[0];
 const unitById=id=>S.units.find(u=>u.id===id);
+/* locale non riscaldato: scelto a mano, oppure assente dalla relazione Legge 10 importata */
+const unh=r=>r.risc==='no'||(r.risc!=='si'&&!!S.p.l10src&&!(r.phi>0));
+/* secondo collettore nella stessa unità (zona 2): i locali con r.cz===2 vanno al collettore della zona 2 */
+const ZP={};function z2(u){if(!u.z2)u.z2={coll:null};const q=ZP[u.id];if(q&&q.u===u)return q.p;
+ const p={id:u.id+'~2',par:u,get name(){return u.name+' · zona 2'},get coll(){return u.z2.coll},set coll(v){u.z2.coll=v},get cang(){return u.z2.cang},set cang(v){u.z2.cang=v},get cwall(){return u.z2.cwall},set cwall(v){u.z2.cwall=v},get cdesc(){return u.z2.cdesc},set cdesc(v){u.z2.cdesc=v}};
+ ZP[u.id]={u,p};return p}
+const HU=()=>S.units.flatMap(u=>u.nz===2?[u,z2(u)]:[u]);
+const huOf=r=>{const u=unitOf(r);return u.nz===2&&+r.cz===2?z2(u):u};
+const huById=id=>HU().find(u=>u.id===id);
 const model=id=>{const m=MODELS.find(x=>x.id===id)||MODELS[1];return m.id==='cust'?{...m,...S.p.rad.cust}:m};
 const isBath=r=>/bagn|wc|doccia|servizi/i.test(r.name)||r.ti>=24;
 /* termoarredo nei bagni: r.ta = 'idr' | 'el' | 'no', altrimenti vale la scelta generale S.p.taBagni */
@@ -326,11 +335,11 @@ function blkRects(M,nx,ny,X0,Y0,b){const rs=[];let x0=1e18,y0=1e18,x1=-1e18,y1=-
  for(let j=0;j<ny;j++){let i=0;while(i<nx){if(!M[j*nx+i]){i++;continue}let k=i;while(k+1<nx&&M[j*nx+k+1])k++;const r={x0:X0+i*b,x1:X0+(k+1)*b,y0:Y0+j*b,y1:Y0+(j+1)*b};rs.push(r);x0=Math.min(x0,r.x0);x1=Math.max(x1,r.x1);y0=Math.min(y0,r.y0);y1=Math.max(y1,r.y1);i=k+1}}
  return{x0,x1,y0,y1,rs}}
 function blkCirc(M,nx,ny,X0,Y0,b,coll,ent,av){let n=0;for(const v of M)n+=v;const pc=blkRects(M,nx,ny,X0,Y0,b);pc.bm={M,nx,ny,X0,Y0,b};return{pc,ar:n*b*b,g:blockGeo(M,nx,ny,X0,Y0,b,coll,ent,av)}}
-function feedGrid(){const s=S.scale,key=JSON.stringify([s,S.rooms.map(r=>r.pts)]);if(RCACHE.gk===key)return RCACHE.g;
+function feedGrid(){const s=S.scale,key=JSON.stringify([s,S.rooms.map(r=>[r.pts,unh(r)])]);if(RCACHE.gk===key)return RCACHE.g;
  let x0=1e18,y0=1e18,x1=-1e18,y1=-1e18;S.rooms.forEach(r=>r.pts.forEach(p=>{x0=Math.min(x0,p[0]);y0=Math.min(y0,p[1]);x1=Math.max(x1,p[0]);y1=Math.max(y1,p[1])}));
  const mg=.4/s;x0-=mg;y0-=mg;x1+=mg;y1+=mg;let cs=.1/s;while(((x1-x0)/cs)*((y1-y0)/cs)>4e5)cs*=1.25;
  const nx=Math.ceil((x1-x0)/cs),ny=Math.ceil((y1-y0)/cs),N=nx*ny,cls=new Uint8Array(N),rid=new Int16Array(N).fill(-1);
- S.rooms.forEach((r,ri)=>{const P=r.pts;if(P.length<3)return;for(let j=0;j<ny;j++){const y=y0+(j+.5)*cs,xi=[];
+ S.rooms.forEach((r,ri)=>{const P=r.pts;if(P.length<3||unh(r))return;for(let j=0;j<ny;j++){const y=y0+(j+.5)*cs,xi=[];
   for(let q=0;q<P.length;q++){const a=P[q],b=P[(q+1)%P.length];if((a[1]>y)!==(b[1]>y))xi.push(a[0]+(y-a[1])*(b[0]-a[0])/(b[1]-a[1]))}
   xi.sort((a,b)=>a-b);for(let q=0;q+1<xi.length;q+=2){const i0=Math.ceil((xi[q]-x0)/cs-.5),i1=Math.floor((xi[q+1]-x0)/cs-.5);for(let i=Math.max(0,i0);i<=Math.min(nx-1,i1);i++){cls[j*nx+i]=2;rid[j*nx+i]=ri}}}});
  /* muri tra due locali (spessore fino a 45 cm): attraversabili; muri esterni e locali non riscaldati no */
@@ -393,9 +402,10 @@ function calc(){
  const tub=TUBI.find(t=>t.n===pv.tubo)||TUBI[2],Rins=pv.lins>0?pv.sins/pv.lins:0;
  for(const r of S.rooms){
   const A=r.pts.length>2&&s?area(r.pts)*s*s:0, V=A*(r.h||P.h), est=!(r.phi>0);
-  const phi=est?Math.max(0,P.G*V*(r.ti-P.te)):r.phi,u=unitOf(r);
+  const phi=est?Math.max(0,P.G*V*(r.ti-P.te)):r.phi,u=huOf(r);
   const o={r,u,A,V,phi,est,circ:[]};res.push(o);
   if(!A){o.skip=1;continue}
+  if(unh(r)){o.skip=1;o.unh=1;continue}
   if(est)warn.push(`${r.name}: potenza stimata (${fmt(phi)} W). Inserisci il valore della relazione Legge 10.`);
   if(P.sys==='rad'){
    const m=model(r.mod||(taType(r)!=='no'?'ss':P.rad.mod)),dT=(P.rad.tm+P.rad.tr)/2-r.ti,pel=dT>0?m.p50*(dT/50)**m.e:0;
@@ -410,7 +420,7 @@ function calc(){
   }
  }
  if(P.sys==='pav'&&s){
-  for(const u of S.units){
+  for(const u of HU()){
    const rs=res.filter(o=>!o.skip&&o.u===u);if(!rs.length)continue;
    for(const o of rs){const r=o.r;o.fin=FIN.find(f=>f.id===(r.fin||pv.fin))||FIN[0];o.Rl=o.fin.r;o.Aa=o.A*pv.att/100;o.qreq=o.phi/o.Aa;
     o.tmax=r.tmax||(isBath(r)?33:29);o.qG=8.92*Math.max(0,o.tmax-r.ti)**1.1;o.qt=Math.min(o.qreq,o.qG);o.dHd=o.qt/KH(+r.passo||(d=>d&&d!=='auto'?+d:pv.tmin)(isBath(r)?pv.pba:pv.pst),o.Rl)}
@@ -446,8 +456,9 @@ function calc(){
   if(pv.dt>5)warn.push(`Salto termico di progetto ${pv.dt} K: la UNI EN 1264-3 prevede σ ≤ 5 K per il locale di progetto.`);
  }
  if(S.rooms.length&&!s)warn.unshift('Calibra la scala della pianta per calcolare superfici e lunghezze.');
- for(const u of S.units)if(u.coll&&u.cwall==='ext'&&res.some(o=>!o.skip&&o.u===u))warn.push(`${u.name}: collettore su un muro perimetrale, meglio in una tramezza interna in posizione centrale.`);
- for(const u of S.units)if(!u.coll&&res.some(o=>!o.skip&&o.u===u))warn.push(`${u.name}: posiziona il collettore per calcolare lunghezze e perdite di carico.`);
+ for(const u of HU())if(u.coll&&u.cwall==='ext'&&res.some(o=>!o.skip&&o.u===u))warn.push(`${u.name}: collettore su un muro perimetrale, meglio in una tramezza interna in posizione centrale.`);
+ if(P.sys==='pav')for(const u of S.units){if(u.nz===2)continue;const rs=res.filter(o=>!o.skip&&o.u===u),A=rs.reduce((a,o)=>a+o.A,0),nv=rs.reduce((a,o)=>a+(o.circ||[]).length,0);if(nv>12||A>110)warn.push(`${u.name}: ${nv} circuiti su ${fmt(A)} m² — per bilanciare meglio valuta due collettori (Pianta ▸ Unità immobiliari e collettori ▸ «2 collettori»).`)}
+ for(const u of HU())if(!u.coll&&res.some(o=>!o.skip&&o.u===u))warn.push(`${u.name}: posiziona il collettore per calcolare lunghezze e perdite di carico.`);
  /* adduzioni: un tubo per fila di funghi; i circuiti attraversati si stringono, i corridoi pieni di tubi restano scaldati dalle adduzioni */
  const feeds=[],joints=[];if(s){const pav=P.sys==='pav',G=feedGrid(),cs=G.cs;
   const build=()=>{const zl=[],zc=[],items=[];
@@ -456,7 +467,7 @@ function calc(){
      if(o.ta&&o.ta.tt==='idr'&&o.ta.t)items.push({o,ref:o.ta,a:[o.ta.t.x,o.ta.t.y],b:[o.ta.t.x,o.ta.t.y],own:o.circ.map(c=>c.zi),ta:1})}}
    else for(const o of res){if(o.skip||!o.u.coll)continue;for(const c of o.circ)if(c.t)items.push({o,ref:c,a:[c.t.x,c.t.y],b:[c.t.x,c.t.y],own:-1,rad:1})}
    /* uscite sul collettore in ordine di direzione, per limitare gli incroci */
-   const pipes=[];for(const u of S.units){if(!u.coll)continue;const its=items.filter(it=>it.o.u===u),an=u.cang||0,ax=[Math.cos(an),Math.sin(an)],nv=[-ax[1],ax[0]],[cx,cy]=u.coll,n=its.length;
+   const pipes=[];for(const u of HU()){if(!u.coll)continue;const its=items.filter(it=>it.o.u===u),an=u.cang||0,ax=[Math.cos(an),Math.sin(an)],nv=[-ax[1],ax[0]],[cx,cy]=u.coll,n=its.length;
     its.sort((p,q)=>((p.a[0]-cx)*ax[0]+(p.a[1]-cy)*ax[1])-((q.a[0]-cx)*ax[0]+(q.a[1]-cy)*ax[1]));
     its.forEach((it,k)=>{const off=(k-(n-1)/2)*.05/s,o=[cx+ax[0]*off,cy+ax[1]*off],dir=(p,q)=>{if(!q)return null;const dx=p[0]-q[0],dy=p[1]-q[1],L=Math.hypot(dx,dy)||1;return[dx/L,dy/L]};
      it.k=items.indexOf(it);pipes.push({it:it.k,c:u.coll,s:[o[0]-nv[0]*.03/s,o[1]-nv[1]*.03/s],t:it.a,d:dir(it.a,it.a1),own:it.own,room:S.rooms.indexOf(it.o.r),sup:1},{it:it.k,c:u.coll,s:[o[0]+nv[0]*.03/s,o[1]+nv[1]*.03/s],t:it.b,d:dir(it.b,it.b1),own:it.own,room:S.rooms.indexOf(it.o.r)})})}
@@ -476,7 +487,7 @@ function calc(){
      const t=trimZone(z,pts,cs,.6/s);
      if(t&&ra(t)>=.3*(c.pc0?ra(c.pc0):ra(z))){if(t!==z){ch=true;c.pc0=c.pc0||z;c.pc=t;c.g=spiralGeo(t,o.T/s,o.u.coll)}keep.push(c)}else if(isCorr(o.r)||ra(z)*s*s<3){o.feedHeated=1;lost=ch=true}else keep.push(c)}
     if(lost||ch){const At=keep.reduce((a,c)=>a+zar(c),0);o.circ=keep;for(const c of keep){c.A=zar(c)*s*s;c.q=At?o.Q*zar(c)/At:0}}}
-   if(ch){for(const u of S.units){let num=1;const rs=res.filter(o=>!o.skip&&o.u===u&&o.T);for(const o of rs)for(const c of o.circ)c.num=num++;for(const o of rs)if(o.ta&&o.ta.tt==='idr')o.ta.num=num++}B=build()}return ch};
+   if(ch){for(const u of HU()){let num=1;const rs=res.filter(o=>!o.skip&&o.u===u&&o.T);for(const o of rs)for(const c of o.circ)c.num=num++;for(const o of rs)if(o.ta&&o.ta.tt==='idr')o.ta.num=num++}B=build()}return ch};
   /* i circuiti si ridisegnano sulla superficie libera del locale (locale meno la fascia dei tubi): le chiocciole seguono il contorno */
   const rezone=RS=>{const F=new Uint8Array(G.N);B.pipes.forEach((p,i)=>{const r=RS[i];if(r)for(const c of r.cells)F[c]=1});let ch=false;
    for(const o of res){if(o.skip||!o.T)continue;const ri=S.rooms.indexOf(o.r);let hit=0,tot=0,i0=1e9,i1=-1,j0=1e9,j1=-1;
@@ -488,6 +499,9 @@ function calc(){
      const M=new Uint8Array(N);let n=0;for(let k=0;k<N;k++)if(fc[k]===tc[k]&&tc[k]>=ex*.85-1e-9){M[k]=1;n++}if(!Bk||n>Bk.n)Bk={X0,Y0,nbx,nby,N,M,n,b,ri,i0,i1,j0,j1}}
     o.bk=Bk;
     const{X0,Y0,nbx,nby,N,M}=Bk,ba=b*b;
+    /* superficie massima per circuito anche dalla lunghezza: tubo del circuito (1/passo m per m²) + adduzioni entro la lunghezza massima */
+    let Lf=0;B.items.forEach(it=>{if(it.o!==o||it.ta)return;let l=0;B.pipes.forEach((p,i)=>{if(p.it===it.k&&RS[i])l+=plen(RS[i].P)*s});Lf=Math.max(Lf,l)});
+    const amx=Math.max(1.5/(s*s),Math.min(o.amx,(pv.lmax-1.5-Lf)*o.T/(s*s))),cap=Math.max(1,Math.floor(amx/ba));
     if(!Bk.n||(isCorr(o.r)&&Bk.n*ba<.5*tot*cs*cs)){o.circ=[];o.feedHeated=1;continue}
     /* rettangoli più grandi possibile, poi strisce fino alla superficie massima del circuito */
     const R=M.slice(),kmin=Math.max(1,Math.ceil(.6/s/b-1e-9)),rects=[];
@@ -496,17 +510,17 @@ function calc(){
       for(let i=0;i<=nbx;i++){const v=i<nbx?H[i]:0;let start=i;while(st.length&&st[st.length-1][1]>=v){const[si,sv]=st.pop();const ww=i-si;if(ww>=kmin&&sv>=kmin&&(!best||ww*sv>best.a))best={a:ww*sv,i:si,j:j-sv+1,w:ww,h:sv};start=si}st.push([start,v])}}
      if(!best||best.a*ba*s*s<2)break;rects.push(best);for(let j=best.j;j<best.j+best.h;j++)for(let i=best.i;i<best.i+best.w;i++)R[j*nbx+i]=0}
     const cut=(r,k)=>{const o2=[],hz=r.w>=r.h,L=hz?r.w:r.h;let a0=0;for(let q=1;q<=k;q++){const a1=Math.round(L*q/k);if(a1>a0)o2.push(hz?{i:r.i+a0,j:r.j,w:a1-a0,h:r.h,a:(a1-a0)*r.h}:{i:r.i,j:r.j+a0,w:r.w,h:a1-a0,a:r.w*(a1-a0)});a0=a1}return o2};
-    let pcs=rects.flatMap(r=>cut(r,Math.max(1,Math.ceil(r.a*ba/o.amx-1e-6))));const nt=Math.max(pcs.length,Math.round(o.n0*Bk.n*ba/o.At0));
-    let g=0;while(pcs.length<nt&&g++<20){const bb=pcs.reduce((a,p)=>p.a>a.a?p:a);if(Math.max(bb.w,bb.h)<2)break;pcs=pcs.filter(p=>p!==bb).concat(cut(bb,2))}
+    let pcs=rects.flatMap(r=>cut(r,Math.max(1,Math.ceil(r.a*ba/amx-1e-6))));const nt=Math.max(pcs.length,Math.round(o.n0*Bk.n*ba/o.At0));
+    let g=0;while(pcs.length&&pcs.length<nt&&g++<20){const bb=pcs.reduce((a,p)=>p.a>a.a?p:a);if(Math.max(bb.w,bb.h)<2)break;pcs=pcs.filter(p=>p!==bb).concat(cut(bb,2))}
     /* i ritagli liberi rimasti si uniscono al circuito confinante: la chiocciola segue il contorno */
-    const lab=new Int16Array(N).fill(-1),qu=[];pcs.forEach((r,q)=>{for(let j=r.j;j<r.j+r.h;j++)for(let i=r.i;i<r.i+r.w;i++){lab[j*nbx+i]=q;qu.push(j*nbx+i)}});
-    const grow=qq=>{for(let p=0;p<qq.length;p++){const k=qq[p],i=k%nbx,j=(k-i)/nbx;for(const[di,dj]of[[1,0],[-1,0],[0,1],[0,-1]]){const ii=i+di,jj=j+dj;if(ii<0||jj<0||ii>=nbx||jj>=nby)continue;const n=jj*nbx+ii;if(M[n]&&lab[n]<0){lab[n]=lab[k];qq.push(n)}}}};
+    const lab=new Int16Array(N).fill(-1),qu=[],cnt=[];pcs.forEach((r,q)=>{cnt[q]=r.w*r.h;for(let j=r.j;j<r.j+r.h;j++)for(let i=r.i;i<r.i+r.w;i++){lab[j*nbx+i]=q;qu.push(j*nbx+i)}});
+    const grow=qq=>{for(let p=0;p<qq.length;p++){const k=qq[p],i=k%nbx,j=(k-i)/nbx,q=lab[k];for(const[di,dj]of[[1,0],[-1,0],[0,1],[0,-1]]){const ii=i+di,jj=j+dj;if(ii<0||jj<0||ii>=nbx||jj>=nby)continue;const n=jj*nbx+ii;if(M[n]&&lab[n]<0&&(cnt[q]||0)<cap){lab[n]=q;cnt[q]=(cnt[q]||0)+1;qq.push(n)}}}};
     grow(qu);let np=pcs.length;
-    for(let k=0;k<N;k++){if(!M[k]||lab[k]>=0)continue;lab[k]=np;const qq=[k];grow(qq);if(qq.length*ba*s*s<1.5)for(const c of qq)lab[c]=-2;else np++}
+    for(let k=0;k<N;k++){if(!M[k]||lab[k]>=0)continue;lab[k]=np;cnt[np]=1;const qq=[k];grow(qq);if(qq.length*ba*s*s<1.5)for(const c of qq)lab[c]=-2;else np++}
     const cir=[];for(let q=0;q<np;q++){const Mq=new Uint8Array(N);let n=0;for(let k=0;k<N;k++)if(lab[k]===q){Mq[k]=1;n++}if(n)cir.push(blkCirc(Mq,nbx,nby,X0,Y0,b,o.u.coll,null,AV(o)))}
     const fa=cir.reduce((a,c)=>a+c.ar,0);
     o.circ=cir.map(c=>({q:o.Q*c.ar/fa,L:0,tb:tub,dp:0,g:c.g,pc:c.pc,pc0:c.pc,ar:c.ar,A:c.ar*s*s}))}
-   if(ch){for(const u of S.units){let num=1;const rs=res.filter(o=>!o.skip&&o.u===u&&o.T);for(const o of rs)for(const c of o.circ)c.num=num++;for(const o of rs)if(o.ta&&o.ta.tt==='idr')o.ta.num=num++}B=build()}return ch};
+   if(ch){for(const u of HU()){let num=1;const rs=res.filter(o=>!o.skip&&o.u===u&&o.T);for(const o of rs)for(const c of o.circ)c.num=num++;for(const o of rs)if(o.ta&&o.ta.tt==='idr')o.ta.num=num++}B=build()}return ch};
   /* ultimo passo: i quadrotti rimasti liberi dopo il percorso definitivo vanno al circuito confinante (l'attacco non si sposta) */
   const fill=RS=>{const F=new Uint8Array(G.N);B.pipes.forEach((p,i)=>{const r=RS[i];if(r)for(const c of r.cells)F[c]=1});
    for(const o of res){const K=o.bk;if(o.skip||!o.T||!K||!o.circ.length||!o.circ.every(c=>c.pc.bm&&c.pc.bm.X0===K.X0&&c.pc.bm.Y0===K.Y0&&c.g&&c.g.e))continue;
@@ -562,7 +576,7 @@ function calc(){
  const sum=list=>{const t={phi:list.reduce((a,o)=>a+o.phi,0),Q:list.reduce((a,o)=>a+(o.Q||0),0),L:list.reduce((a,o)=>a+(o.Ltot||0),0),A:list.reduce((a,o)=>a+o.A,0),
   nc:list.reduce((a,o)=>a+o.circ.length+(P.sys==='pav'&&o.ta&&o.ta.tt==='idr'?1:0),0),dp:Math.max(0,...list.flatMap(o=>o.circ.map(c=>c.dp))),phiu:list.reduce((a,o)=>a+(o.phiu||0),0)};t.head=t.dp?t.dp+(P.sys==='pav'?8:5):0;return t};
  const ok=res.filter(o=>!o.skip),tot=sum(ok);
- tot.units=S.units.map(u=>({u,...sum(ok.filter(o=>o.u===u)),...(utv[u.id]||{})}));tot.head=Math.max(0,...tot.units.map(x=>x.head));
+ tot.units=HU().map(u=>({u,...sum(ok.filter(o=>o.u===u)),...(utv[u.id]||{})}));tot.head=Math.max(0,...tot.units.map(x=>x.head));
  tot.tv=Math.max(0,...tot.units.map(x=>x.tv||0));
  return {res,warn,tot,feeds,joints};
 }
@@ -626,14 +640,14 @@ function riepRows(u){const pav=S.p.sys==='pav',rows=[];
    if(o.ta&&o.ta.tt==='idr'){const v=head();rows.push({v:[codeOf(o.r)+' TA',v[1]||'termoarredo',v[2],'',`${fmt(o.ta.nom)} W n.`,fmt(o.ta.out),fmt(o.ta.L,1),fmt((o.ta.q||0)/60,2),o.ta.num??'','TA'],sep:v[1]!==''})}}
   else{o.circ.forEach((c,i)=>{const v=head();v[0]=codeOf(o.r)+(o.circ.length>1?LET[i]:'');rows.push({v:[...v,o.m.n,o.m.unit?'1 pz':o.el+' el.',fmt(o.el*o.pel),fmt(c.L,1),fmt(c.q/60,2),i+1+''],sep:v[1]!==''})})}}
  return rows}
-function riepBlock(u){const pav=S.p.sys==='pav',P=S.p,ui=S.units.indexOf(u)+1,many=S.units.length>1;
+function riepBlock(u){const pav=S.p.sys==='pav',P=S.p,ui=HU().indexOf(u)+1,many=HU().length>1;
  const cols=pav?[{h:'n°',w:.75},{h:'Locale',w:2.3,al:'l'},{h:'Pot. necess.',u:'[W]',w:1.05},{h:'Passo',u:'[cm]',w:.7},{h:'Superficie',u:'[m²]',w:.95},{h:'Pot. resa',u:'[W]',w:.95},{h:'L. tubo',u:'[m]',w:.85},{h:'Portata',u:'[l/min]',w:.85},{h:'Via',w:.55},{h:'Zona',w:.6}]
   :[{h:'n°',w:.75},{h:'Locale',w:2.3,al:'l'},{h:'Pot. necess.',u:'[W]',w:1.05},{h:'Radiatore',w:2.2,al:'l'},{h:'Elementi',w:.9},{h:'Pot. resa',u:'[W]',w:.95},{h:'L. tubo',u:'[m]',w:.85},{h:'Portata',u:'[l/min]',w:.85},{h:'Via',w:.55}];
  const ut=C.tot.units.find(x=>x.u===u)||{};
  const title=pav?`Collettore C${ui}${many?' '+u.name:''} · ${P.pav.pann||'pannello isolante a funghi'} · tubo ${P.pav.tubo} · mandata ${fmt(ut.tv||0,1)} °C · σ ${fmt(P.pav.dt,1)} K`:`Collettore C${ui}${many?' '+u.name:''} · radiatori · mandata/ritorno ${P.rad.tm}/${P.rad.tr} °C`;
  const foot=pav?['za: zona abitabile · sza: locale senza circuito proprio, scaldato dalle adduzioni','TA: termoarredo idraulico (potenza nominale e resa alla mandata di progetto) · * potenza stimata, non da Legge 10']:[];
  return tablePrims(title,cols,riepRows(u),foot)}
-function collBlock(u){const pav=S.p.sys==='pav',P=[],ui=S.units.indexOf(u)+1;
+function collBlock(u){const pav=S.p.sys==='pav',P=[],ui=HU().indexOf(u)+1;
  const ways=[];for(const o of C.res){if(o.skip||o.u!==u)continue;if(pav){for(const c of o.circ)ways.push({n:c.num,sig:sigOf(o,c),room:o.r.name,rid:o.r.id});if(o.ta&&o.ta.tt==='idr')ways.push({n:o.ta.num,sig:codeOf(o.r),room:o.r.name+' termoarredo',rid:o.r.id+'ta',ta:1})}
   else o.circ.forEach((c,i)=>ways.push({n:ways.length+1,sig:codeOf(o.r)+(o.circ.length>1?LET[i]:''),room:o.r.name,rid:o.r.id}))}
  ways.sort((a,b)=>(a.n||0)-(b.n||0));const N=Math.max(1,ways.length),sp=.32,x0=1.5,xb0=x0-.25,xb1=x0+(N-1)*sp+.25,yl=2.05,ym=2.75,yr=3.3,ye=4.05,W=xb1+1.6;
@@ -674,7 +688,7 @@ function blocks(){if(!C||!C.res)return[];if(C._bl)return C._bl;const s=S.scale,L
  const mode=tabMode(),byId=Object.fromEntries(C.res.map(o=>[o.r.id,o]));
  if(mode==='loc')for(const r of S.rooms){const o=byId[r.id];if(r.pts.length<3||!o||o.skip)continue;const b=locBlock(r,o);L.push({id:r.id,...b,key:cent(r.pts),anchor:cent(r.pts)})}
  if(mode==='riep'){let i=0;L.push({id:'leg',...legendBlock(),key:[-1e9+i,-1e9+i++]});
-  for(const u of S.units){if(!C.res.some(o=>!o.skip&&o.u===u))continue;L.push({id:'riep-'+u.id,...riepBlock(u),key:[-1e9+i,-1e9+i++]});if(u.coll)L.push({id:'coll-'+u.id,...collBlock(u),key:[-1e9+i,-1e9+i++]})}}
+  for(const u of HU()){if(!C.res.some(o=>!o.skip&&o.u===u))continue;L.push({id:'riep-'+u.id,...riepBlock(u),key:[-1e9+i,-1e9+i++]});if(u.coll)L.push({id:'coll-'+u.id,...collBlock(u),key:[-1e9+i,-1e9+i++]})}}
  if(!L.length)return C._bl=L;
  /* in fila sotto o a destra della pianta: vince la disposizione che sta meglio su un foglio A */
  for(const b of L){b.w=b.W/s;b.h=b.H/s}
@@ -710,7 +724,7 @@ function world(k,C,forExport){
  if(pl)h+=`<image href="${pl.src}" x="0" y="0" width="${pl.w}" height="${pl.h}" preserveAspectRatio="none"/>`;
  const byId=Object.fromEntries(C.res.map(o=>[o.r.id,o]));
  for(const r of S.rooms){if(r.pts.length<3)continue;const on=!forExport&&r.id===sel;
-  h+=`<polygon data-r="${r.id}" points="${r.pts.join(' ')}" fill="${on?'rgba(200,55,30,.16)':'rgba(31,95,168,.07)'}" stroke="${on?'#c8371e':UCOL[Math.max(0,S.units.indexOf(unitOf(r)))%UCOL.length]}" stroke-width="${on?lw*1.8:lw}" stroke-dasharray="${on?'':`${6/k} ${3/k}`}"/>`}
+  h+=`<polygon data-r="${r.id}" points="${r.pts.join(' ')}" fill="${on?'rgba(200,55,30,.16)':'rgba(31,95,168,.07)'}" stroke="${on?'#c8371e':UCOL[Math.max(0,HU().indexOf(huOf(r)))%UCOL.length]}" stroke-width="${on?lw*1.8:lw}" stroke-dasharray="${on?'':`${6/k} ${3/k}`}"/>`}
  const pipes=[];
  if(S.p.sys==='pav'&&s){for(const r of S.rooms){const o=byId[r.id];if(!o||o.skip||!o.T)continue;
   for(const c of o.circ){const g=c.g;pipes.push(`<path d="M${g.sup.join('L')}" stroke="#d3261b"/>`,`<path d="M${g.ret.join('L')}" stroke="#1f47c8"/>`)}}}
@@ -733,13 +747,13 @@ function world(k,C,forExport){
   for(const c of o.circ){c.lp=(c.g.cand||[]).find(free)||c.g.c;used.push(c.lp)}
   for(const c of o.circ){const[x,y]=c.lp;
   h+=`<text x="${x}" y="${y}" font-size="${fs*.9}" text-anchor="middle" fill="#1f3f9f" font-weight="700" stroke="#fff" stroke-width="${3.5/k}" paint-order="stroke" pointer-events="none"><tspan x="${x}">${esc(sigOf(o,c))} · via ${c.num}</tspan><tspan x="${x}" dy="${fs*1.1}">L. tot ${fmt(c.L,1)} m</tspan></text>`}}
- for(const u of S.units){if(!u.coll)continue;const[cx,cy]=u.coll,ut=C.tot.units.find(x=>x.u===u),nc=ut?ut.nc:0,many=S.units.length>1,cw=s?(.3+.05*Math.max(2,nc))/s:40,ch=s?.09/s:10,ca=(u.cang||0)*180/Math.PI;
-  h+=`<g data-c="${u.id}" style="cursor:move"><g transform="rotate(${ca} ${cx} ${cy})"><rect x="${cx-cw/2}" y="${cy-ch/2}" width="${cw}" height="${ch}" fill="#111" stroke="#fff" stroke-width="${1/k}"/><path d="M${cx-cw/2},${cy+ch/2}L${cx+cw/2},${cy-ch/2}" stroke="#fff" stroke-width="${1/k}"/></g><text x="${cx}" y="${cy-Math.max(ch,cw*Math.abs(Math.sin(u.cang||0)))/2-6/k}" font-size="${fs}" text-anchor="middle" font-weight="700" fill="#111" stroke="#fff" stroke-width="${3/k}" paint-order="stroke">Collettore C${S.units.indexOf(u)+1}${many?' '+esc(u.name):''} · ${nc} ${S.p.sys==='pav'?'circuiti':'attacchi'}${S.p.sys==='pav'&&ut&&ut.tv?' · '+fmt(ut.tv,1)+' °C':''}</text></g>`}
+ for(const u of HU()){if(!u.coll)continue;const[cx,cy]=u.coll,ut=C.tot.units.find(x=>x.u===u),nc=ut?ut.nc:0,many=HU().length>1,cw=s?(.3+.05*Math.max(2,nc))/s:40,ch=s?.09/s:10,ca=(u.cang||0)*180/Math.PI;
+  h+=`<g data-c="${u.id}" style="cursor:move"><g transform="rotate(${ca} ${cx} ${cy})"><rect x="${cx-cw/2}" y="${cy-ch/2}" width="${cw}" height="${ch}" fill="#111" stroke="#fff" stroke-width="${1/k}"/><path d="M${cx-cw/2},${cy+ch/2}L${cx+cw/2},${cy-ch/2}" stroke="#fff" stroke-width="${1/k}"/></g><text x="${cx}" y="${cy-Math.max(ch,cw*Math.abs(Math.sin(u.cang||0)))/2-6/k}" font-size="${fs}" text-anchor="middle" font-weight="700" fill="#111" stroke="#fff" stroke-width="${3/k}" paint-order="stroke">Collettore C${HU().indexOf(u)+1}${many?' '+esc(u.name):''} · ${nc} ${S.p.sys==='pav'?'circuiti':'attacchi'}${S.p.sys==='pav'&&ut&&ut.tv?' · '+fmt(ut.tv,1)+' °C':''}</text></g>`}
  if(s)h+=blocksSvg(s,k,forExport);
  for(const r of S.rooms){if(r.pts.length<3)continue;const o=byId[r.id],[x,y]=cent(r.pts);
   const ok=o&&!o.skip,pav=S.p.sys==='pav',one=ok&&pav&&o.circ.length===1;
   let L=[[esc(r.name),1,'#111']];
-  if(!ok)L.push(['scala mancante',0,'#111']);
+  if(!ok)L.push([o&&o.unh?'non riscaldato':'scala mancante',0,'#111']);
   else{L.push([`${fmt(o.A,1)} m² · ${fmt(o.phi)} W${o.est?'*':''}`,0,'#111']);
    L.push([pav?(one?`${esc(sigOf(o,o.circ[0]))} · via ${o.circ[0].num} · L. ${fmt(o.circ[0].L,1)} m · P ${Math.round(o.T*100)}`:(o.n?`P ${Math.round(o.T*100)} · ${o.n} circuiti`:'scaldato dalle adduzioni')):(o.nr?`${o.nr}× ${o.el} ${o.m.unit?'pz':'el.'}`:'senza radiatori'),0,'#c8371e'])}
   /* l'etichetta deve stare nel proprio locale: nei locali stretti va a capo e rimpicciolisce */
@@ -1062,15 +1076,23 @@ function wallAt(q,ang,r){const s=S.scale||.01;let nx=-Math.sin(ang),ny=Math.cos(
 function snapColl(p){let b=null;for(const r of S.rooms){if(r.pts.length<3)continue;const ne=nearEdge(p,r.pts);if(!b||ne.d<b.ne.d)b={r,ne}}
  return b?wallAt(b.ne.q,b.ne.ang,b.r):{x:p[0],y:p[1],ang:0,ext:true}}
 function setColl(u,w){u.coll=[w.x,w.y];u.cang=w.ang;u.cwall=w.ext?'ext':'int';u.cdesc=w.r?(w.nb?`tra ${w.r.name} e ${w.nb.name}`:`su muro perimetrale di ${w.r.name}`):''}
-function autoCollQuiet(){const f=snap;for(const u of S.units){const st=undo.length;autoColl(u);undo.length=st}flash=''}
-function autoColl(u){const s=S.scale;if(!s)return msg('Calibra prima la scala.');const rs=S.rooms.filter(r=>unitOf(r)===u&&r.pts.length>2);if(!rs.length)return msg(`Nessun locale disegnato in «${u.name}».`);
+function autoCollQuiet(){const f=snap;for(const u of HU()){const st=undo.length;autoColl(u);undo.length=st}flash=''}
+function autoColl(u){const s=S.scale;if(!s)return msg('Calibra prima la scala.');const rs=S.rooms.filter(r=>huOf(r)===u&&r.pts.length>2);if(!rs.length)return msg(`Nessun locale disegnato in «${u.name}».`);
  const W=rs.map(r=>({c:cent(r.pts),a:area(r.pts)*s*s}));let best=null;
  for(const r of rs){const n=r.pts.length;for(let i=0;i<n;i++){const a=r.pts[i],b=r.pts[(i+1)%n],L=Math.hypot(b[0]-a[0],b[1]-a[1])*s;if(L<1)continue;const ang=Math.atan2(b[1]-a[1],b[0]-a[0]);
   for(let d=.5;d<=L-.5;d+=.25){const t=d/L,q=[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t],w=wallAt(q,ang,r);if(w.ext)continue;
    let sc=W.reduce((z,o)=>z+o.a*manh([w.x,w.y],o.c)*s,0);const tp=[tipoOf(r),w.nb?tipoOf(w.nb):''];
-   if(tp.some(x=>x==='cor'||x==='ing'))sc*=.85;if(tp.some(x=>x==='bag'||x==='wc'||x==='rip'))sc*=1.15;if(w.nb&&unitOf(w.nb)!==u)sc*=1.5;
+   if(tp.some(x=>x==='cor'||x==='ing'))sc*=.85;if(tp.some(x=>x==='bag'||x==='wc'||x==='rip'))sc*=1.15;if(w.nb&&huOf(w.nb)!==u)sc*=1.5;
    if(!best||sc<best.sc)best={sc,w}}}}
  if(!best)return msg('Nessuna tramezza interna adatta: posiziona il collettore a mano.');snap();setColl(u,best.w);forms();update();msg(`Collettore di «${u.name}» nella tramezza ${u.cdesc}.`)}
+/* due collettori nella stessa unità: i locali si dividono lungo il lato lungo dell'alloggio a metà potenza, poi ogni collettore va nella sua zona */
+function splitZones(u){const s=S.scale;const rs=S.rooms.filter(r=>r.unit===u.id&&r.pts.length>2&&!unh(r));if(rs.length<2)return msg('Servono almeno due locali disegnati.');
+ const C0=calc(),ph=r=>{const o=C0.res.find(x=>x.r===r);return o&&!o.skip?o.phi:0},tot=rs.reduce((a,r)=>a+ph(r),0);let best=null;
+ for(const ax of[0,1]){const ord=rs.map(r=>({r,c:cent(r.pts)[ax]})).sort((a,b)=>a.c-b.c);let acc=0;
+  for(let i=0;i<ord.length-1;i++){acc+=ph(ord[i].r);const d=Math.abs(acc-tot/2);if(!best||d<best.d-1e-6)best={d,a:ord.slice(0,i+1).map(x=>x.r)}}}
+ u.nz=2;z2(u);rs.forEach(r=>r.cz=best.a.includes(r)?1:2);u.coll=null;u.z2.coll=null;
+ const st=undo.length;autoColl(u);autoColl(z2(u));undo.length=st;forms();update();
+ msg(`«${u.name}» divisa in due zone: ${best.a.length} locali sul collettore 1, ${rs.length-best.a.length} sul collettore 2. Cambia la zona di un locale dalla sua scheda.`)}
 /* ---------- import relazione Legge 10 da PDF ---------- */
 let PR=null;
 const ROOMW=/soggiorn|cucin|camer|letto|bagn|studio|disimp|corrid|ingress|\bwc\b|servizi|lavander|ripost|sala|pranzo|stanza|cottura|living|antibagn|guardaroba|taverna|mansard|hobby|ufficio|locale|vano|atrio|scala|doccia|disobb|lavand/i;
@@ -1248,9 +1270,9 @@ function nextHtml(){if(S.sample||!S.rooms.length)return'';const box=(t,b)=>`<div
 function sysChoice(){const P=S.p;return`<div class="seg" style="margin:8px 0"><button data-sys="rad" aria-pressed="${P.sys==='rad'}">Radiatori</button><button data-sys="pav" aria-pressed="${P.sys==='pav'}">Pannelli a pavimento</button></div>
  <label style="display:block;margin:6px 0 10px">Termoarredo nei bagni<select id="p_taBagni" data-k="p.taBagni" data-re="1">${[['idr',P.sys==='pav'?'Idraulico sul collettore (+ resistenza elettrica)':'Scaldasalviette idraulico al posto del radiatore'],['el','Elettrico'],['no','Nessuno']].map(([v,t])=>`<option value="${v}"${(P.taBagni||'idr')===v?' selected':''}>${t}</option>`).join('')}</select></label>
  ${(P.taBagni||'idr')==='el'?`<label style="display:block;margin:0 0 10px">Potenza termoarredo elettrico (W)<input id="p_taPel" type="number" data-k="p.taPel" value="${P.taPel||500}"></label>`:''}`}
-function propose(){snap();for(const u of S.units){if(!u.coll){const st=undo.length;autoColl(u);undo.length=st}}
- if(S.p.sys==='pav')ensureTA(true);else{const st=undo.length;for(const r of S.rooms)if(r.pts.length>2&&!S.terms.some(t=>t.room===r.id)){const m=taType(r)!=='no'?taWall(r):null;if(m)S.terms.push({id:uid(),room:r.id,ta:1,...wallPos(m,r)})}autoPlace();undo.length=st}const R=calc();forms();setTab('ris');update();fit();
- const n=(R.res||[]).reduce((a,o)=>a+(o.n||0),0),nt=(R.res||[]).filter(o=>o.ta&&o.ta.tt==='idr').length;msg(S.p.sys==='pav'?`Impianto proposto: ${n} circuiti a pavimento${nt?' + '+nt+' termoarredo':''}, ${(c=>c===1?'1 collettore':c+' collettori')(S.units.filter(u=>u.coll).length)}. Trascina il collettore per spostarlo.`:'Impianto proposto: un radiatore per locale (scaldasalviette nei bagni). Spostali sotto le finestre se serve.')}
+function propose(){snap();for(const u of HU()){if(!u.coll){const st=undo.length;autoColl(u);undo.length=st}}
+ if(S.p.sys==='pav')ensureTA(true);else{const st=undo.length;for(const r of S.rooms)if(r.pts.length>2&&!unh(r)&&!S.terms.some(t=>t.room===r.id)){const m=taType(r)!=='no'?taWall(r):null;if(m)S.terms.push({id:uid(),room:r.id,ta:1,...wallPos(m,r)})}autoPlace();undo.length=st}const R=calc();forms();setTab('ris');update();fit();
+ const n=(R.res||[]).reduce((a,o)=>a+(o.n||0),0),nt=(R.res||[]).filter(o=>o.ta&&o.ta.tt==='idr').length;msg(S.p.sys==='pav'?`Impianto proposto: ${n} circuiti a pavimento${nt?' + '+nt+' termoarredo':''}, ${(c=>c===1?'1 collettore':c+' collettori')(HU().filter(u=>u.coll).length)}. Trascina il collettore per spostarlo.`:'Impianto proposto: un radiatore per locale (scaldasalviette nei bagni). Spostali sotto le finestre se serve.')}
 /* ---------- vista ---------- */
 function applyView(){W.setAttribute('transform',`translate(${view.x},${view.y}) scale(${view.k})`)}
 function fit(){const pl=S.plan,b=wrap.getBoundingClientRect();if(!pl||!b.width)return;const[x0,y0,x1,y1]=drawExt(),w=x1-x0,hh=y1-y0,k=Math.min(b.width/w,b.height/hh)*.94;view={k,x:(b.width-w*k)/2-x0*k,y:(b.height-hh*k)/2-y0*k};draw()}
@@ -1320,11 +1342,12 @@ function forms(){
  <div class="list">${S.units.map((u,i)=>`<div style="display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:6px;align-items:center">
   <input type="radio" name="uact" data-uact="${u.id}" aria-label="Unità attiva" ${S.act===u.id?'checked':''} style="width:22px;min-height:22px;accent-color:${UCOL[i%UCOL.length]}">
   <input id="un_${u.id}" data-uname="${u.id}" value="${esc(u.name)}" aria-label="Nome unità" style="border-left:5px solid ${UCOL[i%UCOL.length]}">
-  <span style="display:flex;gap:6px;flex-wrap:wrap"><button class="tb sm" data-uauto="${u.id}">Collettore auto</button><button class="tb sm" data-ucoll="${u.id}">${u.coll?'Sposta':'A mano'}</button></span>
-  <button class="tb sm" data-udel="${u.id}" ${S.units.length<2?'disabled':''} aria-label="Elimina unità">×</button></div>`).join('')}</div>
+  <span style="display:flex;gap:6px;flex-wrap:wrap"><button class="tb sm" data-uauto="${u.id}">Collettore auto</button><button class="tb sm" data-ucoll="${u.id}">${u.coll?'Sposta':'A mano'}</button><button class="tb sm" data-unz="${u.id}" title="Divide l'unità in due zone, ciascuna col suo collettore">${u.nz===2?'1 collettore':'2 collettori'}</button></span>
+  <button class="tb sm" data-udel="${u.id}" ${S.units.length<2?'disabled':''} aria-label="Elimina unità">×</button></div>${u.nz===2?`<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:-2px 0 4px 30px;font-size:14px"><span>Zona 2 (${S.rooms.filter(r=>r.unit===u.id&&+r.cz===2&&!unh(r)).length} locali) · tocca un locale per spostarlo sull'altro collettore</span><button class="tb sm" data-uauto="${u.id}~2">Collettore auto</button><button class="tb sm" data-ucoll="${u.id}~2">${u.z2&&u.z2.coll?'Sposta':'A mano'}</button></div>
+  <div style="display:flex;gap:5px;flex-wrap:wrap;margin:0 0 8px 30px">${S.rooms.filter(r=>r.unit===u.id&&!unh(r)).map(r=>`<button class="tb sm" data-ucz="${r.id}" title="Tocca per cambiare collettore" style="border-left:5px solid ${UCOL[HU().indexOf(huOf(r))%UCOL.length]}">${esc(r.name)} · <b>${+r.cz===2?2:1}</b></button>`).join('')}</div>`:''}`).join('')}</div>
  <div class="row"><button class="tb" id="bUnit">Aggiungi unità immobiliare</button></div>
  <h2>Pianta</h2>
- <div class="info"><div>Scala<b>${S.scale?`1 px = ${fmt(S.scale*100,2)} cm`:'non calibrata'}</b></div><div>Collettori<b>${S.units.filter(u=>u.coll).length} di ${S.units.length}</b></div>${S.units.filter(u=>u.coll&&u.cdesc).map(u=>`<div style="grid-column:1/-1">${esc(u.name)}<b style="font-size:15px">${esc(u.cdesc)}</b></div>`).join('')}</div>
+ <div class="info"><div>Scala<b>${S.scale?`1 px = ${fmt(S.scale*100,2)} cm`:'non calibrata'}</b></div><div>Collettori<b>${HU().filter(u=>u.coll).length} di ${HU().length}</b></div>${HU().filter(u=>u.coll&&u.cdesc).map(u=>`<div style="grid-column:1/-1">${esc(u.name)}<b style="font-size:15px">${esc(u.cdesc)}</b></div>`).join('')}</div>
  <div class="row"><button class="tb" id="bScale">Calibra scala</button><label style="display:flex;align-items:center;gap:8px;font-size:15px;color:var(--ink)"><input type="checkbox" id="ortho" style="width:22px;min-height:22px" ${P.ortho?'checked':''}> Disegno ortogonale</label></div>`;
  formsEl();roomForm();
 }
@@ -1336,7 +1359,8 @@ function roomForm(){
  <div class="g2"><label>Nome<input id="r_name" data-rk="name" value="${esc(r.name)}"></label>
  <label>Potenza da relazione L10 (W)<input id="r_phi" type="number" step="any" min="0" data-rk="phi" value="${r.phi??''}" placeholder="vuoto = stima"></label>
  <label>N° locale (sigla dei circuiti)<input id="r_code" data-rk="code" value="${esc(r.code||'')}" placeholder="${S.rooms.indexOf(r)+1}"></label>
- <label>Unità immobiliare<select id="r_unit" data-rk="unit">${S.units.map(u=>`<option value="${u.id}"${unitOf(r)===u?' selected':''}>${esc(u.name)}</option>`).join('')}</select></label>
+ <label>Riscaldamento<select id="r_risc" data-rk="risc"><option value=""${!r.risc?' selected':''}>${S.p.l10src?'Come nella Legge 10 ('+(r.phi>0?'riscaldato':'non presente: non riscaldato')+')':'Riscaldato'}</option><option value="si"${r.risc==='si'?' selected':''}>Riscaldato</option><option value="no"${r.risc==='no'?' selected':''}>Non riscaldato</option></select></label>
+ <label>Unità immobiliare<select id="r_unit" data-rk="unit">${S.units.map(u=>`<option value="${u.id}"${unitOf(r)===u?' selected':''}>${esc(u.name)}</option>`).join('')}</select></label>${unitOf(r).nz===2?`<label>Collettore<select id="r_cz" data-rk="cz"><option value="1"${+r.cz!==2?' selected':''}>Zona 1 (collettore C${HU().indexOf(unitOf(r))+1})</option><option value="2"${+r.cz===2?' selected':''}>Zona 2 (collettore C${HU().indexOf(unitOf(r))+2})</option></select></label>`:''}
  <label>Temperatura interna θi (°C)<input id="r_ti" type="number" step="any" data-rk="ti" value="${r.ti}"></label>
  <label>Altezza netta (m)<input id="r_h" type="number" step="any" data-rk="h" value="${r.h??P.h}"></label>
  ${P.sys==='pav'?`<label>Finitura<select id="r_fin" data-rk="fin"><option value="">Predefinita</option>${FIN.map(f=>`<option value="${f.id}"${r.fin===f.id?' selected':''}>${esc(f.n)}</option>`).join('')}</select></label>
@@ -1359,18 +1383,18 @@ function info(o){
 function update(){
  if(S.mode!=='el'&&S.p.sys==='pav')ensureTA(true);
  C=calc();if(S.mode==='el'){CE=calcEl();draw();updateEl();status();save();return}draw();const {res,warn,tot}=C,P=S.p,pav=P.sys==='pav';
- $('#kpi').innerHTML=[[fmt(tot.phi/1000,2)+' kW','Potenza di progetto',1],[fmt(tot.Q/1000,2)+' m³/h','Portata totale'],[pav&&tot.tv?fmt(tot.tv,1)+' °C':fmt(tot.head,0)+' kPa',pav&&tot.tv?'Mandata di progetto max':'Prevalenza circuito sfavorito'],[fmt(tot.A,1)+' m²','Superficie locali'],[fmt(tot.L)+' m','Tubo '+(pav?'nei pannelli e adduzioni':'di distribuzione')],[tot.nc+'',(pav?'Circuiti':'Radiatori')+(S.units.length>1?` su ${S.units.length} collettori`:' al collettore')]].map(([b,s,h])=>`<div class="${h?'hot':''}"><b>${b}</b><span>${s}</span></div>`).join('');
- const rl=$('#rlist');if(rl)rl.innerHTML=S.rooms.length?S.rooms.map(r=>{const o=res.find(x=>x.r===r);return`<button data-sel="${r.id}" class="${r.pts.length<3?'todo':''}"><span>${esc(r.name)}<br><small>${S.units.length>1?esc(unitOf(r).name)+' · ':''}${r.pts.length<3?'da disegnare':fmt(o.A,1)+' m²'}</small></span><span>${fmt(o.phi)} W${o.est?'*':''}</span></button>`}).join(''):'<p class="note">Nessun locale.</p>';
+ $('#kpi').innerHTML=[[fmt(tot.phi/1000,2)+' kW','Potenza di progetto',1],[fmt(tot.Q/1000,2)+' m³/h','Portata totale'],[pav&&tot.tv?fmt(tot.tv,1)+' °C':fmt(tot.head,0)+' kPa',pav&&tot.tv?'Mandata di progetto max':'Prevalenza circuito sfavorito'],[fmt(tot.A,1)+' m²','Superficie locali'],[fmt(tot.L)+' m','Tubo '+(pav?'nei pannelli e adduzioni':'di distribuzione')],[tot.nc+'',(pav?'Circuiti':'Radiatori')+(HU().length>1?` su ${HU().length} collettori`:' al collettore')]].map(([b,s,h])=>`<div class="${h?'hot':''}"><b>${b}</b><span>${s}</span></div>`).join('');
+ const rl=$('#rlist');if(rl)rl.innerHTML=S.rooms.length?S.rooms.map(r=>{const o=res.find(x=>x.r===r);return`<button data-sel="${r.id}" class="${r.pts.length<3?'todo':''}"><span>${esc(r.name)}<br><small>${HU().length>1?esc(unitOf(r).name)+' · ':''}${r.pts.length<3?'da disegnare':fmt(o.A,1)+' m²'}</small></span><span>${fmt(o.phi)} W${o.est?'*':''}</span></button>`}).join(''):'<p class="note">Nessun locale.</p>';
  const ri=$('#rinfo');if(ri)ri.innerHTML=info(res.find(o=>o.r.id===sel));
- const ok=res.filter(o=>!o.skip),max=Math.max(1,...ok.map(o=>o.phi)),many=S.units.length>1;
+ const ok=res.filter(o=>!o.skip),max=Math.max(1,...ok.map(o=>o.phi)),many=HU().length>1;
  const head=pav?['Locale','m²','W','W/m²','Passo','Circ.','θ sup.','σ K','Tubo m','l/h','kPa']:['Locale','m²','W','Rad.','Elem.','W/el.','l/h','Tubo','kPa'];
  const row=o=>{const kp=Math.max(0,...o.circ.map(c=>c.dp)),nm=`${esc(o.r.name)}<div class="bar"><i style="width:${o.phi/max*100}%"></i></div>`;return pav?[nm,fmt(o.A,1),fmt(o.phi)+(o.est?'*':''),fmt(o.qreq),fmt(o.T*100,1)+' cm',o.n,fmt(o.tf,1)+' °C',fmt(o.sig,1),fmt(o.Ltot),fmt(o.Q),fmt(kp,1)]
   :[nm,fmt(o.A,1),fmt(o.phi)+(o.est?'*':''),o.nr,o.el,fmt(o.pel),fmt(o.Q),o.circ[0]?o.circ[0].tb.n:'–',fmt(kp,1)]};
  const foot=(t,lab)=>pav?[lab,fmt(t.A,1),fmt(t.phi),'','',t.nc,'','',fmt(t.L),fmt(t.Q),fmt(t.dp,1)]:[lab,fmt(t.A,1),fmt(t.phi),t.nc,'','',fmt(t.Q),'',fmt(t.dp,1)];
  const tr=(c,cl='')=>`<tr${cl}>${c.map(x=>`<td>${x}</td>`).join('')}</tr>`;
- const body=tot.units.filter(x=>ok.some(o=>o.u===x.u)).map(x=>(many?`<tr><td colspan="${head.length}" style="text-align:left;font-weight:700;padding-top:14px;border-bottom:2px solid ${UCOL[S.units.indexOf(x.u)%UCOL.length]}">${esc(x.u.name)}</td></tr>`:'')+ok.filter(o=>o.u===x.u).map(o=>tr(row(o))).join('')+(many?tr(foot(x,'Subtotale'),' style="font-weight:700"'):'')).join('');
+ const body=tot.units.filter(x=>ok.some(o=>o.u===x.u)).map(x=>(many?`<tr><td colspan="${head.length}" style="text-align:left;font-weight:700;padding-top:14px;border-bottom:2px solid ${UCOL[HU().indexOf(x.u)%UCOL.length]}">${esc(x.u.name)}</td></tr>`:'')+ok.filter(o=>o.u===x.u).map(o=>tr(row(o))).join('')+(many?tr(foot(x,'Subtotale'),' style="font-weight:700"'):'')).join('');
  const ctab=x=>pav?`<div class="scroll"><table><thead><tr><th>Circuito</th><th>Locale</th><th>m²</th><th>Passo</th><th>L. tot m</th><th>l/h</th><th>kPa</th></tr></thead><tbody>${ok.filter(o=>o.u===x.u).flatMap(o=>o.circ.map(c=>[c,o])).sort((a,b)=>a[0].num-b[0].num).map(([c,o])=>`<tr><td>n° ${c.num}</td><td>${esc(o.r.name)}</td><td>${fmt(c.A*P.pav.att/100,1)}</td><td>${fmt(o.T*100,1)} cm</td><td>${fmt(c.L,1)}</td><td>${fmt(c.q)}</td><td>${fmt(c.dp,1)}</td></tr>`).join('')}</tbody></table></div>`:'';
- const ubox=x=>`<h2>${'Collettore C'+(S.units.indexOf(x.u)+1)+(many?' · '+esc(x.u.name):'')}</h2><div class="info">${pav&&x.tv?`<div>Mandata di progetto<b>${fmt(x.tv,1)} °C</b></div><div>Locale di progetto<b>${esc(x.des||'–')}</b></div>`:''}<div>Vie collettore<b>${x.nc}</b></div><div>Portata<b>${fmt(x.Q)} l/h</b></div><div>Prevalenza<b>${fmt(x.head,1)} kPa · ${fmt(x.head/9.81,2)} m c.a.</b></div><div>Potenza<b>${fmt(x.phi)} W${pav&&x.phiu?` + ${fmt(x.phiu)} W verso il basso`:''}</b></div></div>${ctab(x)}`;
+ const ubox=x=>`<h2>${'Collettore C'+(HU().indexOf(x.u)+1)+(many?' · '+esc(x.u.name):'')}</h2><div class="info">${pav&&x.tv?`<div>Mandata di progetto<b>${fmt(x.tv,1)} °C</b></div><div>Locale di progetto<b>${esc(x.des||'–')}</b></div>`:''}<div>Vie collettore<b>${x.nc}</b></div><div>Portata<b>${fmt(x.Q)} l/h</b></div><div>Prevalenza<b>${fmt(x.head,1)} kPa · ${fmt(x.head/9.81,2)} m c.a.</b></div><div>Potenza<b>${fmt(x.phi)} W${pav&&x.phiu?` + ${fmt(x.phiu)} W verso il basso`:''}</b></div></div>${ctab(x)}`;
  $('#t-elr').innerHTML='';
  $('#t-ris').innerHTML=`<h2>${pav?'Pannelli radianti a pavimento · UNI EN 1264':'Impianto a radiatori'}</h2>
  <p>${pav?`Mandata ${P.pav.auto?'calcolata per unità':P.pav.tm+' °C'}, σ ${P.pav.dt} K, tubo ${esc(P.pav.tubo)}, massetto ${fmt(P.pav.su*100,1)} cm sopra il tubo, θe ${fmt(P.te,P.te%1?2:0)} °C.`:`Mandata/ritorno ${P.rad.tm}/${P.rad.tr} °C, θe ${fmt(P.te,P.te%1?2:0)} °C.`} * = potenza stimata, non da relazione.</p>
@@ -1423,7 +1447,7 @@ SVG.addEventListener('pointermove',e=>{
  if(act?.m==='vtx'){DRAG=true;const r=room(sel);const sp=snapPt(p,e);r.pts[act.i]=sp;moved=true;C=calc();draw();return}
  if(act?.m==='term'){DRAG=true;const t=S.terms.find(x=>x.id===act.id);const r=roomAt(p)||room(t.room);if(r){Object.assign(t,wallPos(p,r));t.room=r.id}moved=true;C=calc();draw();return}
  if(act?.m==='tab'){S.bp=S.bp||{};S.bp[act.id]=[p[0]+act.dx,p[1]+act.dy];if(C)C._bl=null;moved=true;draw();return}
- if(act?.m==='coll'){DRAG=true;const u=unitById(act.u);if(u)setColl(u,snapColl(p));moved=true;C=calc();draw();return}
+ if(act?.m==='coll'){DRAG=true;const u=huById(act.u);if(u)setColl(u,snapColl(p));moved=true;C=calc();draw();return}
  if(tool==='poly'){hover=snapPt(p,e,draft[draft.length-1]);draw()}
  else if(tool==='rect'&&rectA){hover=snapPt(p,e);draw()}
  else if(tool==='scale'&&scaleA){hover=p;draw()}
@@ -1452,7 +1476,7 @@ function click(p,e){
  if(tool==='poly'){const q=snapPt(p,e,draft[draft.length-1]);if(draft.length>=3&&Math.hypot(q[0]-draft[0][0],q[1]-draft[0][1])*view.k<12)return closePoly();draft.push(q);hover=q;draw();return}
  if(tool==='rad'){const r=roomAt(p);if(!r)return msg('Clicca all\'interno di un locale disegnato.');if(!S.scale)return msg('Calibra prima la scala.');snap();if(S.p.sys!=='rad'){S.p.sys='rad';forms()}
   const t={id:uid(),room:r.id,...wallPos(p,r)};S.terms.push(t);selT=t.id;update();return}
- if(tool==='coll'){snap();const u=unitById(S.act)||S.units[0];setColl(u,snapColl(p));forms();update();setTool('sel');msg(u.cwall==='ext'?`Collettore su muro perimetrale: meglio in una tramezza interna.`:`Collettore di «${u.name}» nel muro ${u.cdesc}.`);return}
+ if(tool==='coll'){snap();const u=(S.actc&&huById(S.actc))||unitById(S.act)||S.units[0];S.actc=null;setColl(u,snapColl(p));forms();update();setTool('sel');msg(u.cwall==='ext'?`Collettore su muro perimetrale: meglio in una tramezza interna.`:`Collettore di «${u.name}» nel muro ${u.cdesc}.`);return}
  if(tool==='scale'){if(!scaleA){scaleA=p;hover=p;draw();return}const L=Math.hypot(p[0]-scaleA[0],p[1]-scaleA[1]);if(L*view.k<10)return msg('Punti troppo vicini.');askScale(L);return}
 }
 function closePoly(){const p=draft.slice();draft=[];hover=null;if(p.length>=3&&area(p)*view.k*view.k>60)addRoom(p);else draw()}
@@ -1474,10 +1498,10 @@ function taWall(r){const s=S.scale;let best=null;
   const out=[m[0]-nx*.35/s,m[1]-ny*.35/s],ext=!S.rooms.some(o=>o!==r&&o.pts.length>2&&pip(out,o.pts));const sc=len*s>=.6?len*(ext?1:3):len*.1;
   const f=Math.min(.5,Math.max(.12,.45/(len*s)));if(!best||sc>best.sc)best={sc,m:[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]}});
  return best&&best.m}
-function ensureTA(quiet){if(!S.scale)return 0;let n=0;for(const r of S.rooms){if(r.pts.length<3||taType(r)==='no'||S.terms.some(t=>t.ta&&t.room===r.id))continue;const m=taWall(r);if(!m)continue;S.terms.push({id:uid(),room:r.id,ta:1,...wallPos(m,r)});n++}
+function ensureTA(quiet){if(!S.scale)return 0;let n=0;for(const r of S.rooms){if(r.pts.length<3||unh(r)||taType(r)==='no'||S.terms.some(t=>t.ta&&t.room===r.id))continue;const m=taWall(r);if(!m)continue;S.terms.push({id:uid(),room:r.id,ta:1,...wallPos(m,r)});n++}
  if(n&&!quiet)update();return n}
 function autoPlace(){if(!S.scale)return msg('Calibra prima la scala.');snap();let n=0;
- for(const r of S.rooms){if(r.pts.length<3||S.terms.some(t=>t.room===r.id))continue;const s=S.scale;let best=null;
+ for(const r of S.rooms){if(r.pts.length<3||unh(r)||S.terms.some(t=>t.room===r.id))continue;const s=S.scale;let best=null;
   r.pts.forEach((a,i)=>{const b=r.pts[(i+1)%r.pts.length],len=Math.hypot(b[0]-a[0],b[1]-a[1]),m=[(a[0]+b[0])/2,(a[1]+b[1])/2],ang=Math.atan2(b[1]-a[1],b[0]-a[0]);
    let nx=-Math.sin(ang),ny=Math.cos(ang);if(!pip([m[0]+nx*.2/s,m[1]+ny*.2/s],r.pts)){nx=-nx;ny=-ny}
    const out=[m[0]-nx*.35/s,m[1]-ny*.35/s],ext=!S.rooms.some(o=>o!==r&&o.pts.length>2&&pip(out,o.pts));const sc=len*(ext?3:1);if(!best||sc>best.sc)best={sc,m}});
@@ -1559,7 +1583,7 @@ async function exportPdf(){const svg=exportSvg();if(!svg)return msg('Carica prim
   const t=doc.splitTextToSize(pdfTxt(v||''),x2-x1-24)[0]||'';doc.text(t,x1+22,y+3.9)});
  const R=[['Tavola',K.tav||(el?'IE.01':'IT.01')],['Scala',den?'1:'+den:'fuori scala'],['Formato',pn],['Data',K.data||new Date().toLocaleDateString('it-IT')]];
  R.forEach(([l,v],i)=>{const y=by+7.5*i;if(i)doc.line(x2,y,bx+bw,y);doc.setFontSize(6);doc.setFont('helvetica','normal');doc.setTextColor(110);doc.text(l.toUpperCase(),x2+2,y+3);doc.setTextColor(0);doc.setFontSize(i?9:11);doc.setFont('helvetica','bold');doc.text(pdfTxt(v),x2+2,y+6.6)});
- const T=C.tot,l2=el?'':(P.sys==='pav'?`Potenza ${fmt(T.phi/1000,2)} kW - mandata ${fmt(T.tv||0,1)} C - ${T.units.filter(u=>u.u.coll).map(u=>'collettore C'+(S.units.indexOf(u.u)+1)+' '+u.nc+' vie').join(', ')} - portata ${fmt(T.Q)} l/h`:`Potenza ${fmt(T.phi/1000,2)} kW - mandata/ritorno ${P.rad.tm}/${P.rad.tr} C - portata ${fmt(T.Q)} l/h`);
+ const T=C.tot,l2=el?'':(P.sys==='pav'?`Potenza ${fmt(T.phi/1000,2)} kW - mandata ${fmt(T.tv||0,1)} C - ${T.units.filter(u=>u.u.coll).map(u=>'collettore C'+(HU().indexOf(u.u)+1)+' '+u.nc+' vie').join(', ')} - portata ${fmt(T.Q)} l/h`:`Potenza ${fmt(T.phi/1000,2)} kW - mandata/ritorno ${P.rad.tm}/${P.rad.tr} C - portata ${fmt(T.Q)} l/h`);
  doc.setFont('helvetica','normal');doc.setFontSize(7.5);const l1=[l2,P.l10src?'Dati Legge 10: '+P.l10src:''].filter(Boolean).join('  |  ');doc.text(doc.splitTextToSize(pdfTxt(l1),bw-4).slice(0,1),bx+2,by+34.2);
  doc.setFontSize(6);doc.setTextColor(110);doc.text('Giovannini Engineering Software - strumento di predimensionamento, da verificare a cura del progettista',bx+2,by+38.3);doc.setTextColor(0);
  if(den){/* barra di scala 5 m */const L=5000/den;doc.setLineWidth(.3);doc.rect(8,PH-12,L,2);doc.setFillColor(0);doc.rect(8,PH-12,L/2,2,'F');doc.setFontSize(7);doc.text('0',8,PH-13.5);doc.text('5 m',8+L,PH-13.5,{align:'center'})}
@@ -1589,7 +1613,7 @@ async function exportRel(){if(S.mode==='el')return msg('La relazione di calcolo 
  y+=4;para('La presente relazione riporta il dimensionamento dell\'impianto di riscaldamento a partire dal carico termico di progetto dei singoli locali calcolato nella relazione ai sensi della Legge 10/91 (UNI EN 12831), con le ipotesi, i metodi di calcolo, i risultati locale per locale e circuito per circuito e le verifiche eseguite. I valori sono di predimensionamento e vanno verificati dal progettista con i dati tecnici del produttore del sistema scelto.');
  /* 1 dati */
  np();H1('1. Dati di progetto');
- kv([['Fonte dei carichi termici',P.l10src?'Relazione Legge 10: '+P.l10src:'inseriti a mano'],['Temperatura esterna di progetto',`${fmt(P.te,1)} °C`],['Altezza netta media dei locali',`${fmt(P.h,2)} m`],['Unità / collettori',S.units.map((u,i)=>`C${i+1} ${u.name}`).join(', ')]]);
+ kv([['Fonte dei carichi termici',P.l10src?'Relazione Legge 10: '+P.l10src:'inseriti a mano'],['Temperatura esterna di progetto',`${fmt(P.te,1)} °C`],['Altezza netta media dei locali',`${fmt(P.h,2)} m`],['Unità / collettori',HU().map((u,i)=>`C${i+1} ${u.name}`).join(', ')]]);
  if(pav){H2('Sistema radiante');kv([['Pannello',pv.pann],['Tubo',`${pv.tubo} ${(MAT.find(m=>m.id===pv.mat)||{}).n||''}`],['Passo nei locali',pv.pst==='auto'?'automatico':fmt((pv.pst??.1)*100)+' cm'],['Passo nei bagni',pv.pba==='auto'?'automatico':fmt((pv.pba??.1)*100)+' cm'],['Massetto sopra il tubo',`${fmt(pv.su*100,1)} cm, lambda ${fmt(pv.le,2)} W/mK`],['Isolante sotto i tubi',`${fmt(pv.sins*100,1)} cm, lambda ${fmt(pv.lins,3)} W/mK, R = ${fmt(pv.lins>0?pv.sins/pv.lins:0,2)} m2K/W`],['Finitura predefinita',(FIN.find(f=>f.id===pv.fin)||{}).n],['Superficie occupata dai pannelli',`${fmt(pv.att)} %`],['Salto termico di progetto',`${fmt(pv.dt,1)} K`],['Limiti di progetto',`circuito max ${fmt(pv.lmax)} m (adduzioni comprese), perdita max ${fmt(pv.dpmax)} kPa per circuito`],['Temperature superficiali max',`29 °C zone di soggiorno, 33 °C bagni (UNI EN 1264-2)`]]);}
  else kv([['Radiatori',model(P.rad.mod).n],['Temperature di mandata / ritorno',`${P.rad.tm} / ${P.rad.tr} °C`]]);
  H1('2. Metodo di calcolo');
@@ -1607,7 +1631,7 @@ async function exportRel(){if(S.mode==='el')return msg('La relazione di calcolo 
  if(rs.some(o=>o.est))para('* potenza stimata dal volume, non presente nella relazione Legge 10.',8);
  /* 4 circuiti per collettore */
  H1(pav?'4. Circuiti e collettori':'4. Radiatori e collettori');
- for(const u of S.units){const ut=T.units.find(x=>x.u===u);if(!ut||!rs.some(o=>o.u===u))continue;const ui=S.units.indexOf(u)+1;H2(`Collettore C${ui} - ${u.name}`);
+ for(const u of HU()){const ut=T.units.find(x=>x.u===u);if(!ut||!rs.some(o=>o.u===u))continue;const ui=HU().indexOf(u)+1;H2(`Collettore C${ui} - ${u.name}`);
   const dmax=Math.max(0,...rs.filter(o=>o.u===u).flatMap(o=>o.circ.map(c=>c.dp)));
   kv(pav?[['Mandata di progetto',`${fmt(ut.tv||0,1)} °C (locale di progetto: ${ut.des||''})`],['Vie',`${ut.nc}`],['Portata totale',`${fmt(ut.Q)} l/h`],['Circuito più sfavorito',`${fmt(dmax,1)} kPa`],['Prevalenza richiesta al collettore',`${fmt(ut.head,1)} kPa (circuito più sfavorito + 8 kPa collettore e valvole)`]]:[['Portata totale',`${fmt(ut.Q)} l/h`],['Prevalenza richiesta',`${fmt(ut.head,1)} kPa`]]);
   const rows=riepRows(u);
@@ -1643,7 +1667,7 @@ function exportDxf(){const s=S.scale;if(!s)return msg('Calibra prima la scala: i
   else for(const t of S.terms){const o=byId[t.room];if(!o||o.skip)continue;pl('TERMINALI',rot(t.x,t.y,Math.max(.3,o.len)/s,.09/s,t.ang),1);tx('TESTI',t.x,t.y-.12/s,.1,`${o.el} ${o.m.unit?'pz':'el.'}`,'c');}
   for(const f of C.feeds||[])pl(f.sup?'MANDATA':'RITORNO',f.P);
   for(const j of C.joints||[])pl('GIUNTI',j);
-  for(const u of S.units){if(!u.coll)continue;const ut=C.tot.units.find(x=>x.u===u),nc=ut?ut.nc:0,[cx,cy]=u.coll;pl('COLLETTORE',rot(cx,cy,(.3+.05*Math.max(2,nc))/s,.09/s,u.cang||0),1);tx('COLLETTORE',cx,cy-.15/s,.15,`Collettore C${S.units.indexOf(u)+1} - ${nc} ${pav?'vie':'radiatori'}`,'c')}
+  for(const u of HU()){if(!u.coll)continue;const ut=C.tot.units.find(x=>x.u===u),nc=ut?ut.nc:0,[cx,cy]=u.coll;pl('COLLETTORE',rot(cx,cy,(.3+.05*Math.max(2,nc))/s,.09/s,u.cang||0),1);tx('COLLETTORE',cx,cy-.15/s,.15,`Collettore C${HU().indexOf(u)+1} - ${nc} ${pav?'vie':'radiatori'}`,'c')}
   for(const r of S.rooms){const o=byId[r.id];if(r.pts.length<3||!o||o.skip)continue;const[x,y]=cent(r.pts);
    E.push(`0\nCIRCLE\n8\nTESTI\n10\n${X(x)}\n20\n${Y(y-.45/s)}\n30\n0\n40\n0.220`);pl('TESTI',[[x-.22/s,y-.45/s],[x+.22/s,y-.45/s]]);tx('TESTI',x,y-.5/s,.1,codeOf(r),'c');tx('TESTI',x,y-.3/s,.09,fmt(r.ti,0)+'%%dC','c');
    tx('TESTI',x,y+.05/s,.2,r.name,'c');tx('TESTI',x,y+.35/s,.14,`${fmt(o.A,1)} m2 - ${fmt(o.phi)} W`,'c');if(pav&&o.T&&!o.circ.length)tx('TESTI',x,y+.6/s,.12,'scaldato dalle adduzioni (sza)','c')}
@@ -1708,7 +1732,7 @@ side.addEventListener('input',e=>{const el=e.target;if(el.dataset.cart){S.cart=S
  if(el.dataset.uname){const u=unitById(el.dataset.uname);if(u){u.name=el.value;update()}return}
  if(el.dataset.k){let v=val(el);if(el.dataset.k==='p.citta'){const c=CITTA.find(x=>x[0]===v);if(c){S.p.te=c[1];const te=$('#p_te');if(te)te.value=c[1]}}
   if(el.dataset.k==='p.te')S.p.citta='';if(v===null&&el.type==='number')return;setPath(S,el.dataset.k,v);update()}
- else if(el.dataset.rk){const r=room(sel);if(!r)return;let v=val(el);if(el.dataset.rk==='name'){r.name=v}else if(['phi','tmax'].includes(el.dataset.rk))r[el.dataset.rk]=v;else if(['passo','fin','mod','tipo','ta','code'].includes(el.dataset.rk)){r[el.dataset.rk]=v||null;if(el.dataset.rk==='ta')ensureTA(true)}else if(v!==null)r[el.dataset.rk]=v;
+ else if(el.dataset.rk){const r=room(sel);if(!r)return;let v=val(el);if(el.dataset.rk==='name'){r.name=v}else if(['phi','tmax'].includes(el.dataset.rk))r[el.dataset.rk]=v;else if(['passo','fin','mod','tipo','ta','code','risc'].includes(el.dataset.rk)){r[el.dataset.rk]=v||null;if(el.dataset.rk==='ta')ensureTA(true)}else if(v!==null)r[el.dataset.rk]=v;
   if(el.dataset.rk==='name')$('#t-loc h2').textContent=v;update()}
 });
 side.addEventListener('change',e=>{const el=e.target;if(el.dataset.ptab){snap();S.p.tabs=el.value;delete S.p.tab;update();fit();return}if(fpre&&(el.dataset.k||el.dataset.rk)){const now=JSON.stringify({...S,plan:null});if(now!==fpre){undo.push(fpre);fpre=now}}
@@ -1718,8 +1742,10 @@ side.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)retur
  if(b.dataset.sys){snap();S.p.sys=b.dataset.sys;forms();update();if(S.p.sys==='rad'&&!S.terms.length&&S.scale)autoPlace();return}
  if(b.dataset.el){S.el.cur=b.dataset.el;setTool('el');formsEl();setTab('elf');return}
  if(b.dataset.lvl){snap();S.el.level=+b.dataset.lvl;formsEl();update();return}
- if(b.dataset.uauto){autoColl(unitById(b.dataset.uauto));return}
- if(b.dataset.ucoll){S.act=b.dataset.ucoll;forms();setTool('coll');msg(`Clicca sulla pianta dove mettere il collettore di «${unitById(S.act).name}».`);return}
+ if(b.dataset.uauto){autoColl(huById(b.dataset.uauto));return}
+ if(b.dataset.ucz){const r=room(b.dataset.ucz);if(r){snap();r.cz=+r.cz===2?1:2;forms();update();msg(`${r.name}: collettore della zona ${r.cz}.`)}return}
+ if(b.dataset.unz){const u=unitById(b.dataset.unz);snap();if(u.nz===2){u.nz=1;S.rooms.forEach(r=>{if(r.unit===u.id)delete r.cz});forms();update();msg(`«${u.name}»: un solo collettore.`)}else splitZones(u);return}
+ if(b.dataset.ucoll){const h=huById(b.dataset.ucoll);S.act=(h.par||h).id;S.actc=h.id;forms();setTool('coll');msg(`Clicca sulla pianta dove mettere il collettore di «${h.name}».`);return}
  if(b.dataset.udel){if(S.units.length<2)return;snap();const u=unitById(b.dataset.udel),keep=S.units.find(x=>x!==u);S.rooms.forEach(r=>{if(r.unit===u.id)r.unit=keep.id});S.units=S.units.filter(x=>x!==u);if(S.act===u.id)S.act=keep.id;forms();update();msg(`Unità eliminata: i suoi locali passano a «${keep.name}».`);return}
  const id=b.id;
  if(id==='bUni10'||id==='bVar'){snap();S.p.pav.tmin=.1;S.p.pav.tmaxp=id==='bUni10'?.1:.2;S.p.pav.pst=S.p.pav.pba=id==='bUni10'?.1:'auto';forms();update();msg(id==='bUni10'?'Passo 10 cm in tutti i locali.':'Passo scelto tra 10 e 20 cm secondo il carico.')}
