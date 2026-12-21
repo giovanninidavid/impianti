@@ -1077,12 +1077,15 @@ function snapColl(p){let b=null;for(const r of S.rooms){if(r.pts.length<3)contin
  return b?wallAt(b.ne.q,b.ne.ang,b.r):{x:p[0],y:p[1],ang:0,ext:true}}
 function setColl(u,w){u.coll=[w.x,w.y];u.cang=w.ang;u.cwall=w.ext?'ext':'int';u.cdesc=w.r?(w.nb?`tra ${w.r.name} e ${w.nb.name}`:`su muro perimetrale di ${w.r.name}`):''}
 function autoCollQuiet(){const f=snap;for(const u of HU()){const st=undo.length;autoColl(u);undo.length=st}flash=''}
-function autoColl(u){const s=S.scale;if(!s)return msg('Calibra prima la scala.');const rs=S.rooms.filter(r=>huOf(r)===u&&r.pts.length>2);if(!rs.length)return msg(`Nessun locale disegnato in «${u.name}».`);
- const W=rs.map(r=>({c:cent(r.pts),a:area(r.pts)*s*s}));let best=null;
+function autoColl(u){const s=S.scale;if(!s)return msg('Calibra prima la scala.');const rs=S.rooms.filter(r=>huOf(r)===u&&r.pts.length>2&&!unh(r));if(!rs.length)return msg(`Nessun locale disegnato in «${u.name}».`);
+ const W=rs.map(r=>({c:cent(r.pts),a:area(r.pts)*s*s})),AT=W.reduce((a,o)=>a+o.a,0);let best=null;
  for(const r of rs){const n=r.pts.length;for(let i=0;i<n;i++){const a=r.pts[i],b=r.pts[(i+1)%n],L=Math.hypot(b[0]-a[0],b[1]-a[1])*s;if(L<1)continue;const ang=Math.atan2(b[1]-a[1],b[0]-a[0]);
   for(let d=.5;d<=L-.5;d+=.25){const t=d/L,q=[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t],w=wallAt(q,ang,r);if(w.ext)continue;
-   let sc=W.reduce((z,o)=>z+o.a*manh([w.x,w.y],o.c)*s,0);const tp=[tipoOf(r),w.nb?tipoOf(w.nb):''];
-   if(tp.some(x=>x==='cor'||x==='ing'))sc*=.85;if(tp.some(x=>x==='bag'||x==='wc'||x==='rip'))sc*=1.15;if(w.nb&&huOf(w.nb)!==u)sc*=1.5;
+   /* tramezza centrale rispetto alla zona: distanza media pesata sulle superfici + il locale più lontano (lunghezza massima del circuito) */
+   let sc=0,mx=0;for(const o of W){const d=manh([w.x,w.y],o.c)*s;sc+=o.a*d;mx=Math.max(mx,d)}sc+=AT*mx*.5;const tp=[tipoOf(r),w.nb?tipoOf(w.nb):''];
+   /* meglio sul corridoio o disimpegno (cassetta accessibile, adduzioni lungo il passaggio); evitare il muro tra due camere, bagni e ripostigli */
+   if(tp.some(x=>x==='cor'||x==='ing'))sc*=.7;else sc*=1.2;if(tp.some(x=>x==='bag'||x==='wc'||x==='rip'))sc*=1.15;
+   if(w.nb&&unitOf(w.nb)!==unitOf(r))sc*=1.5;if(w.nb&&unh(w.nb))sc*=2;
    if(!best||sc<best.sc)best={sc,w}}}}
  if(!best)return msg('Nessuna tramezza interna adatta: posiziona il collettore a mano.');snap();setColl(u,best.w);forms();update();msg(`Collettore di «${u.name}» nella tramezza ${u.cdesc}.`)}
 /* due collettori nella stessa unità: i locali si dividono lungo il lato lungo dell'alloggio a metà potenza, poi ogni collettore va nella sua zona */
