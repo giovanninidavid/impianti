@@ -335,7 +335,14 @@ function blkRects(M,nx,ny,X0,Y0,b){const rs=[];let x0=1e18,y0=1e18,x1=-1e18,y1=-
  for(let j=0;j<ny;j++){let i=0;while(i<nx){if(!M[j*nx+i]){i++;continue}let k=i;while(k+1<nx&&M[j*nx+k+1])k++;const r={x0:X0+i*b,x1:X0+(k+1)*b,y0:Y0+j*b,y1:Y0+(j+1)*b};rs.push(r);x0=Math.min(x0,r.x0);x1=Math.max(x1,r.x1);y0=Math.min(y0,r.y0);y1=Math.max(y1,r.y1);i=k+1}}
  return{x0,x1,y0,y1,rs}}
 function blkCirc(M,nx,ny,X0,Y0,b,coll,ent,av){let n=0;for(const v of M)n+=v;const pc=blkRects(M,nx,ny,X0,Y0,b);pc.bm={M,nx,ny,X0,Y0,b};return{pc,ar:n*b*b,g:blockGeo(M,nx,ny,X0,Y0,b,coll,ent,av)}}
-function feedGrid(){const s=S.scale,key=JSON.stringify([s,S.rooms.map(r=>[r.pts,unh(r)])]);if(RCACHE.gk===key)return RCACHE.g;
+/* pilastri: nella pianta sono quadrati con campitura grigia; si leggono dall'immagine (una volta sola) e i tubi li evitano */
+let PM=null,PML=null;
+function ensurePM(){const pl=S.plan;if(!pl||!pl.src)return null;if(PM&&PM.src===pl.src)return PM;if(PML===pl.src)return null;PML=pl.src;
+ const img=new Image();img.onload=()=>{try{const f=img.naturalWidth*img.naturalHeight>9e6?2:1,w=Math.ceil(img.naturalWidth/f),h=Math.ceil(img.naturalHeight/f),c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.drawImage(img,0,0,w,h);
+  const d=x.getImageData(0,0,w,h).data,ii=new Uint32Array((w+1)*(h+1));
+  for(let j=0;j<h;j++){let row=0;for(let i=0;i<w;i++){const k=(j*w+i)*4,r=d[k],g=d[k+1],b=d[k+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b),l=(r+g+b)/3;row+=(mx-mn<30&&l>90&&l<205)?1:0;ii[(j+1)*(w+1)+i+1]=ii[j*(w+1)+i+1]+row}}
+  PM={src:pl.src,w,h,ii,sx:w/pl.w,sy:h/pl.h,th:f>1?.25:.35};for(const k in RCACHE)delete RCACHE[k];C=null;update()}catch(e){PM={src:pl.src,none:1}}};img.onerror=()=>{PM={src:pl.src,none:1}};img.src=pl.src;return null}
+function feedGrid(){const s=S.scale,pm=ensurePM(),key=JSON.stringify([s,S.rooms.map(r=>[r.pts,unh(r)]),!!pm]);if(RCACHE.gk===key)return RCACHE.g;
  let x0=1e18,y0=1e18,x1=-1e18,y1=-1e18;S.rooms.forEach(r=>r.pts.forEach(p=>{x0=Math.min(x0,p[0]);y0=Math.min(y0,p[1]);x1=Math.max(x1,p[0]);y1=Math.max(y1,p[1])}));
  const mg=.4/s;x0-=mg;y0-=mg;x1+=mg;y1+=mg;let cs=.1/s;while(((x1-x0)/cs)*((y1-y0)/cs)>4e5)cs*=1.25;
  const nx=Math.ceil((x1-x0)/cs),ny=Math.ceil((y1-y0)/cs),N=nx*ny,cls=new Uint8Array(N),rid=new Int16Array(N).fill(-1);
@@ -347,7 +354,16 @@ function feedGrid(){const s=S.scale,key=JSON.stringify([s,S.rooms.map(r=>[r.pts,
  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const c=j*nx+i;if(cls[c])continue;
   const scan=(di,dj)=>{for(let k=1;k<=L;k++){const ii=i+di*k,jj=j+dj*k;if(ii<0||jj<0||ii>=nx||jj>=ny)return[-1,0];const r=rid[jj*nx+ii];if(r>=0)return[r,k]}return[-1,0]};
   for(const[di,dj]of[[1,0],[0,1]]){const[a,ka]=scan(di,dj),[b,kb]=scan(-di,-dj);if(a>=0&&b>=0&&a!==b&&ka+kb-1<=L){cls[c]=1;break}}}
- const g={x0,y0,cs,nx,ny,N,cls,rid};RCACHE.gk=key;RCACHE.g=g;return g}
+ const pil=[];if(pm&&!pm.none){const W1=pm.w+1,cand=new Uint8Array(N);
+  for(let c=0;c<N;c++){if(cls[c]!==2)continue;const i=c%nx,j=(c-i)/nx,a0=Math.max(0,Math.floor((x0+i*cs)*pm.sx)),a1=Math.min(pm.w,Math.floor((x0+(i+1)*cs)*pm.sx)),b0=Math.max(0,Math.floor((y0+j*cs)*pm.sy)),b1=Math.min(pm.h,Math.floor((y0+(j+1)*cs)*pm.sy));
+   const A=(a1-a0)*(b1-b0);if(A<=0)continue;const v=pm.ii[b1*W1+a1]-pm.ii[b0*W1+a1]-pm.ii[b1*W1+a0]+pm.ii[b0*W1+a0];if(v>pm.th*A)cand[c]=1}
+  const seen=new Uint8Array(N),mk=Math.max(2,Math.round(.18/s/cs));
+  for(let c=0;c<N;c++){if(!cand[c]||seen[c])continue;const q=[c];seen[c]=1;let i0=1e9,i1=-1,j0=1e9,j1=-1;
+   for(let p=0;p<q.length;p++){const k=q[p],i=k%nx,j=(k-i)/nx;i0=Math.min(i0,i);i1=Math.max(i1,i);j0=Math.min(j0,j);j1=Math.max(j1,j);for(const n of[k-1,k+1,k-nx,k+nx])if(n>=0&&n<N&&cand[n]&&!seen[n]&&Math.abs(n%nx-i)<=1){seen[n]=1;q.push(n)}}
+   if(i1-i0+1<mk||j1-j0+1<mk||q.length<.5*(i1-i0+1)*(j1-j0+1))continue;pil.push([i0,i1,j0,j1]);
+   /* il pilastro più 5 cm attorno è vietato a chiocciole e adduzioni */
+   for(let j=j0-1;j<=j1+1;j++)for(let i=i0-1;i<=i1+1;i++){if(i<0||j<0||i>=nx||j>=ny)continue;const k=j*nx+i;if(cls[k]===2)cls[k]=0}}}
+ const g={x0,y0,cs,nx,ny,N,cls,rid,pil};RCACHE.gk=key;RCACHE.g=g;return g}
 function routeFeeds(pipes,zl,hard){
  const s=S.scale;if(!s||!pipes.length)return[];
  const key=JSON.stringify([hard,s,S.rooms.map(r=>r.pts),zl.map(z=>[z.x0,z.x1,z.y0,z.y1,z.rs?z.rs.length:0]),pipes.map(p=>[p.s,p.t,p.d,p.own,p.it,p.room])]);
@@ -502,7 +518,7 @@ function calc(){
     /* superficie massima per circuito anche dalla lunghezza: tubo del circuito (1/passo m per m²) + adduzioni entro la lunghezza massima */
     let Lf=0;B.items.forEach(it=>{if(it.o!==o||it.ta)return;let l=0;B.pipes.forEach((p,i)=>{if(p.it===it.k&&RS[i])l+=plen(RS[i].P)*s});Lf=Math.max(Lf,l)});
     const amx=Math.max(1.5/(s*s),Math.min(o.amx,(pv.lmax-1.5-Lf)*o.T/(s*s))),cap=Math.max(1,Math.floor(amx/ba));
-    if(!Bk.n||(isCorr(o.r)&&Bk.n*ba<.5*tot*cs*cs)){o.circ=[];o.feedHeated=1;continue}
+    if(!Bk.n||(isCorr(o.r)&&Bk.n*ba<.5*tot*cs*cs&&(!o.q||hit*cs*cs*s*s*o.q>=.8*o.phi||Bk.n*ba*s*s<1.5))){o.circ=[];o.feedHeated=1;continue}
     /* rettangoli più grandi possibile, poi strisce fino alla superficie massima del circuito */
     const R=M.slice(),kmin=Math.max(1,Math.ceil(.6/s/b-1e-9)),rects=[];
     for(;;){const H=new Int32Array(nbx);let best=null;
@@ -537,11 +553,25 @@ function calc(){
      if(!nc.g||Math.hypot(nc.g.sup[0][0]-g0.sup[0][0],nc.g.sup[0][1]-g0.sup[0][1])>1e-6||Math.hypot(nc.g.ret[0][0]-g0.ret[0][0],nc.g.ret[0][1]-g0.ret[0][1])>1e-6)continue;
      c.pc=nc.pc;c.g=nc.g;c.ar=nc.ar}
     const At=o.circ.reduce((a,c)=>a+zar(c),0);for(const c of o.circ){c.A=zar(c)*s*s;c.q=o.Q*zar(c)/At}}};
+  /* ultima risorsa contro gli incroci: i tubi restano dove sono e i circuiti perdono i quadrotti su cui passano (l'attacco non si sposta) */
+  const fin=RS=>{const pts=[];B.pipes.forEach((p,i)=>{const r=RS[i];if(r)for(const c of r.cells){const ii=c%G.nx;pts.push([G.x0+(ii+.5)*cs,G.y0+((c-ii)/G.nx+.5)*cs])}});const m=cs*.5;
+   for(const o of res){if(o.skip||!o.T)continue;let ch=false;
+    for(const c of o.circ){const z=c.pc,bm=z.bm;if(!bm||!c.g||!c.g.e)continue;const{nx,ny,X0,Y0,b}=bm,M=bm.M.slice();let cut=false;
+     for(const[x,y]of pts){if(x<z.x0-m||x>z.x1+m||y<z.y0-m||y>z.y1+m)continue;for(const[dx,dy]of[[0,0],[m,0],[-m,0],[0,m],[0,-m]]){const i=Math.floor((x+dx-X0)/b),j=Math.floor((y+dy-Y0)/b);if(i>=0&&j>=0&&i<nx&&j<ny&&M[j*nx+i]&&Math.abs(x-(X0+(i+.5)*b))<b/2+m*.9&&Math.abs(y-(Y0+(j+.5)*b))<b/2+m*.9){M[j*nx+i]=0;cut=true}}}
+     if(!cut||!M[c.g.e.k])continue;
+     const keep=new Uint8Array(nx*ny),q=[c.g.e.k];keep[c.g.e.k]=1;for(let p=0;p<q.length;p++){const k=q[p],i=k%nx,j=(k-i)/nx;for(const[di,dj]of[[1,0],[-1,0],[0,1],[0,-1]]){const ii=i+di,jj=j+dj;if(ii<0||jj<0||ii>=nx||jj>=ny)continue;const n=jj*nx+ii;if(M[n]&&!keep[n]){keep[n]=1;q.push(n)}}}
+     const nc=blkCirc(keep,nx,ny,X0,Y0,b,o.u.coll,c.g.e,AV(o));if(!nc.g||Math.hypot(nc.g.sup[0][0]-c.g.sup[0][0],nc.g.sup[0][1]-c.g.sup[0][1])>1e-6||Math.hypot(nc.g.ret[0][0]-c.g.ret[0][0],nc.g.ret[0][1]-c.g.ret[0][1])>1e-6)continue;
+     c.pc=nc.pc;c.g=nc.g;c.ar=nc.ar;ch=true}
+    if(ch){const At=o.circ.reduce((a,c)=>a+zar(c),0);for(const c of o.circ){c.A=zar(c)*s*s;c.q=o.Q*zar(c)/At}}}
+   /* incroci rimasti, sui circuiti aggiornati */
+   const inZ=(c,x,y)=>{const bm=c.pc.bm;if(!bm)return x>c.pc.x0&&x<c.pc.x1&&y>c.pc.y0&&y<c.pc.y1;const i=Math.floor((x-bm.X0)/bm.b),j=Math.floor((y-bm.Y0)/bm.b);return i>=0&&j>=0&&i<bm.nx&&j<bm.ny&&!!bm.M[j*bm.nx+i]};
+   return RS.map((r,i)=>{if(!r)return r;const own=new Set([].concat(B.pipes[i].own)),zx=new Set();for(const cc of r.cells){const ii=cc%G.nx,x=G.x0+(ii+.5)*cs,y=G.y0+((cc-ii)/G.nx+.5)*cs;B.zc.forEach((c,z)=>{if(!own.has(z)&&!zx.has(z)&&inZ(c,x,y))zx.add(z)})}return{...r,zx:[...zx]}})};
   let RT=[];
   if(!DRAG&&B.pipes.length){if(pav)rezone(routeFeeds(B.pipes,B.zl,false));RT=routeFeeds(B.pipes,B.zl,true);
    /* i circuiti si rifanno sul percorso definitivo dei tubi, così non restano vuoti tra le adduzioni */
    if(pav){rezone(RT);RT=routeFeeds(B.pipes,B.zl,true)}
    for(let it=0;pav&&it<5&&RT.some(r=>r&&r.zx.length);it++){if(!trim(RT,true))break;RT=routeFeeds(B.pipes,B.zl,true)}
+   if(pav&&RT.some(r=>r&&r.zx.length))RT=fin(RT);
    if(pav)fill(RT)}
   const cnt=new Int32Array(S.rooms.length);
   B.items.forEach(it=>{const ps=B.pipes.map((p,i)=>[p,i]).filter(([p])=>p.it===it.k),c=it.ref,o=it.o;let Lf=0,zx=new Set(),miss=false;
