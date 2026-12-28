@@ -1287,6 +1287,15 @@ function simplPoly(P,eps){if(P.length<4)return P;const closed=P.concat([P[0]]);
  const o=[];rec(0,far,o);rec(far,P.length,o);return o}
 
 const EXCL=/non soggett|esclus|non riscaldat|uffici non|vano scal|poggiol|balcon|terrazz/i;
+/* la scala scritta sul disegno (1:50, 1:100…) dice quanto vale 1 mm di carta; si controlla con le superfici della Legge 10 dei vani con lo stesso nome:
+   se la scritta manca o non torna (stampa adattata al foglio, tavola con più scale) vale la scala ricavata dalle superfici */
+function checkScale(det){if(!det.u||!det.rooms.length)return'';const nn=x=>String(x).trim().toLowerCase().replace(/\s+\d+$/,''),R=[];
+ for(const d of det.rooms){if(EXCL.test(d.name))continue;const r=S.rooms.find(q=>q.aL10>0&&nn(q.name)===nn(d.name));const a=area(d.pts);if(r&&a>0)R.push(r.aL10/a)}
+ if(!R.length)return'';R.sort((a,b)=>a-b);const med=R[R.length>>1],se=Math.sqrt(med);
+ if(R.length<2&&!det.scale)return'';let den=se/det.u;const std=[10,20,25,50,75,100,150,200,250,500].find(v=>Math.abs(den/v-1)<.06);if(std)den=std;
+ const fix=sc=>{det.scale=sc;det.rooms.forEach(d=>d.A=area(d.pts)*sc*sc)};
+ if(det.scale){const k=se/det.scale;if(Math.abs(k-1)<.12)return'letta dal disegno e confermata dalle superfici della Legge 10';const was=det.den;det.den=Math.round(den);fix(std?std*det.u:se);return`ricavata dalle superfici della Legge 10 (sul disegno c'è scritto 1:${was}, ma le misure non tornano)`}
+ det.den=Math.round(den);fix(std?std*det.u:se);return'ricavata dalle superfici della Legge 10 (sul disegno non è scritta)'}
 function placeDetected(det){const nn=x=>x.trim().toLowerCase();let pool=S.rooms.filter(r=>!(r.pts&&r.pts.length>2)),up=0,add=0,skip=0;
  for(const d of det.slice().sort((a,b)=>b.A-a.A)){if(EXCL.test(d.name)){skip++;continue}
   const bn=x=>nn(x).replace(/\s+\d+$/,'');let c=pool.filter(r=>bn(r.name)===bn(d.name));if(!c.length)c=pool.filter(r=>{const a=rcls(r.name),b=rcls(d.name);return r.aL10>0&&a&&a===b&&Math.abs(r.aL10-d.A)/d.A<.15});
@@ -1563,17 +1572,18 @@ async function loadPlan(f){
    const sc=Math.min(6,2600/Math.max(cw,chh)),vp=pg.getViewport({scale:sc,offsetX:-ox*sc,offsetY:-oy*sc});
    const c=document.createElement('canvas');c.width=Math.round(cw*sc);c.height=Math.round(chh*sc);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);await pg.render({canvasContext:x,viewport:vp}).promise;
    src=c.toDataURL('image/jpeg',.85);w=c.width;h=c.height;
-   if(d0)det={rooms:d0.rooms.map(r=>({...r,pts:r.pts.map(([px,py])=>[(px-ox)*sc,(py-oy)*sc])})),den:d0.den,scale:d0.den?0.0254/72*d0.den/sc:null};
+   if(d0)det={rooms:d0.rooms.map(r=>({...r,pts:r.pts.map(([px,py])=>[(px-ox)*sc,(py-oy)*sc])})),den:d0.den,u:0.0254/72/sc,scale:d0.den?0.0254/72*d0.den/sc:null};
   }else{
    const url=URL.createObjectURL(f),img=await new Promise((ok,ko)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=ko;i.src=url});
    const sc=Math.min(1,2600/Math.max(img.naturalWidth,img.naturalHeight));w=Math.round(img.naturalWidth*sc);h=Math.round(img.naturalHeight*sc);
    const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);x.drawImage(img,0,0,w,h);src=c.toDataURL('image/jpeg',.85);URL.revokeObjectURL(url)}
   snap();if(S.sample){S.rooms=[];S.name='';S.sample=false;S.units=[{id:'u1',name:'Unità 1',coll:null}];S.act='u1'}else S.rooms.forEach(r=>r.pts=[]);
   S.plan={src,w,h};S.terms=[];S.el.items=[];S.units.forEach(u=>u.coll=null);S.scale=null;sel=null;
+  let sNote='';if(det)sNote=checkScale(det);
   if(det&&det.scale){S.scale=det.scale;S.den=det.den}const pl=det&&det.rooms.length?placeDetected(det.rooms):null;if(pl&&S.scale)autoCollQuiet();
   forms();fit();update();if(S.scale){setTool('sel');setTab(pl?'l10':'imp')}else{setTool('scale');setTab('imp')}
-  if(pl)msg(`Pianta caricata${S.scale?', scala 1:'+det.den+' letta dal disegno':''}: riconosciuti ${pl.up+pl.add} vani (${pl.up} abbinati ai dati Legge 10, ${pl.add} nuovi${pl.skip?', '+pl.skip+' esclusi':''}). Controlla i contorni.`);
-  else msg(S.scale?`Pianta caricata, scala 1:${det.den} letta dal disegno. Disegna i locali.`:'Pianta caricata. Ora calibra la scala: clicca due estremi di una quota nota.');
+  if(pl)msg(`Pianta caricata${S.scale?', scala 1:'+det.den+(sNote?' '+sNote:' letta dal disegno'):''}: riconosciuti ${pl.up+pl.add} vani (${pl.up} abbinati ai dati Legge 10, ${pl.add} nuovi${pl.skip?', '+pl.skip+' esclusi':''}). Controlla i contorni.`);
+  else msg(S.scale?`Pianta caricata, scala 1:${det.den} ${sNote||'letta dal disegno'}. Disegna i locali.`:'Pianta caricata. Ora calibra la scala: clicca due estremi di una quota nota.');
  }catch(err){msg('Impossibile leggere il file: usa un\'immagine (PNG, JPG) o un PDF.')}
 }
 async function saveFile(name,data){
