@@ -1223,6 +1223,9 @@ function importPR(){const PR0=PR.cond,sel_=PR.rows.filter(r=>r.on&&r.nums[r.pi]>
    S.rooms.push({id:uid(),unit:S.act,name:nm,pts:[],ti:ti>0?ti:(/bagn/i.test(nm)?24:20),h:r.hh||S.p.h,phi,aL10:aL,l10});add++}}
  PR=null;S.sample=false;forms();setTab('l10');update();msg(`Importati: ${up} locali aggiornati, ${add} aggiunti da disegnare${cnd?'; condizioni di progetto aggiornate'+(PR0.te!==undefined?' (θe '+fmt(S.p.te,2)+' °C)':''):''}.`)}
 /* ---------- riconoscimento dei vani da una pianta PDF vettoriale (campitura dei vani + linee nere) ---------- */
+/* scala scritta sul disegno: «Scala 1:50», «SCALA 1/50», «Sc. 1:50», «Rapp. 1:50»; altrimenti il rapporto standard (1:50, 1:100…) che compare più spesso */
+function scaleText(t){t=String(t||'').replace(/\s+/g,' ');const m=t.match(/(?:scala|sc\.?|rapp(?:orto)?\.?)\s*[:=]?\s*1\s*[:\/]\s*(\d{1,4})(?!\d)/i);if(m&&+m[1]>=5)return+m[1];
+ const c={};for(const x of t.matchAll(/(?:^|[^\d.,])1\s*:\s*(10|20|25|50|75|100|150|200|250|500)(?![\d.,])/g))c[x[1]]=(c[x[1]]||0)+1;const k=Object.keys(c).sort((a,b)=>c[b]-c[a])[0];return k?+k:null}
 async function pdfRooms(pg,vp){
  const O=pdfjsLib.OPS,ol=await pg.getOperatorList();let ctm=[1,0,0,1,0,0];const st=[],imgs=[],paths=[];let scol='',lw=1;
  const mul=(m,n)=>[m[0]*n[0]+m[2]*n[1],m[1]*n[0]+m[3]*n[1],m[0]*n[2]+m[2]*n[3],m[1]*n[2]+m[3]*n[3],m[0]*n[4]+m[2]*n[5]+m[4],m[1]*n[4]+m[3]*n[5]+m[5]];
@@ -1232,7 +1235,7 @@ async function pdfRooms(pg,vp){
   else if(f===O.constructPath&&ol.fnArray[i+1]===O.stroke&&/^#(0{6}|[0-3][0-9a-f][0-3][0-9a-f][0-3][0-9a-f])$/i.test(scol))paths.push({ops:a[0],args:a[1],ctm,lw})}
  const tc=await pg.getTextContent(),labs=tc.items.map(t=>({s:(t.str||'').trim(),x:t.transform[4]+(t.width||0)/2,y:t.transform[5]+Math.abs(t.transform[3])*.35,fs:Math.hypot(t.transform[2],t.transform[3])}))
   .filter(t=>/[a-zà-ù]{3}/i.test(t.s)&&!/^s\s*=|^sf\s*=|^\{|scala|piano/i.test(t.s));
- const sm=(tc.items.map(t=>t.str).join(' ').match(/scala\s*1\s*:\s*(\d+)/i)||[])[1],den=sm?+sm:100,out=[];
+ const sm=scaleText(tc.items.map(t=>t.str).join(' ')),den=sm||100,out=[];
  for(const g of imgs){const im=await new Promise(ok=>pg.objs.get(g.id,ok));if(!im||!im.data||im.kind!==3&&im.kind!==2)continue;
   const W=im.width,H=im.height,D=im.data,ch=im.kind===3?4:3,[a,,,d,e,f]=g.ctm,ppt=W/Math.abs(a);if(W*H>2.5e7)continue;
   /* colori di campitura: tinte sature che coprono almeno il 2% dell'immagine (esclude retini, bianco e grigi dei muri) */
@@ -1263,7 +1266,7 @@ async function pdfRooms(pg,vp){
   seeds.forEach((sd,k)=>{let n=0,minx=W,maxx=0,miny=H,maxy=0;for(let i=0;i<W*H;i++)if(own[i]===k){n++;const x=i%W,y=(i-x)/W;if(x<minx)minx=x;if(x>maxx)maxx=x;if(y<miny)miny=y;if(y>maxy)maxy=y}
    const A=n*m2px;if(A<1)return;const pts=traceComp(own,W,H,{id:k,minx,maxx,miny,maxy},Math.round(.5/Math.sqrt(m2px))).map(([ix,iy])=>vp.convertToViewportPoint(...toPage(ix,iy)));
    out.push({name:sd.t.s,A,pts})})}
- return {rooms:out,den:sm?+sm:null}}
+ return {rooms:out,den:sm||null}}
 function traceComp(lab,W,H,c,tpx){const id=c.id,inC=(x,y)=>x>=0&&y>=0&&x<W&&y<H&&lab[y*W+x]===id,nx=new Map();
  for(let y=c.miny;y<=c.maxy;y++)for(let x=c.minx;x<=c.maxx;x++){if(!inC(x,y))continue;
   if(!inC(x,y-1))nx.set(x+','+y,[x+1,y]);if(!inC(x+1,y))nx.set((x+1)+','+y,[x+1,y+1]);if(!inC(x,y+1))nx.set((x+1)+','+(y+1),[x,y+1]);if(!inC(x-1,y))nx.set(x+','+(y+1),[x,y])}
@@ -1292,7 +1295,7 @@ const EXCL=/non soggett|esclus|non riscaldat|uffici non|vano scal|poggiol|balcon
 function checkScale(det){if(!det.u||!det.rooms.length)return'';const nn=x=>String(x).trim().toLowerCase().replace(/\s+\d+$/,''),R=[];
  for(const d of det.rooms){if(EXCL.test(d.name))continue;const r=S.rooms.find(q=>q.aL10>0&&nn(q.name)===nn(d.name));const a=area(d.pts);if(r&&a>0)R.push(r.aL10/a)}
  if(!R.length)return'';R.sort((a,b)=>a-b);const med=R[R.length>>1],se=Math.sqrt(med);
- if(R.length<2&&!det.scale)return'';let den=se/det.u;const std=[10,20,25,50,75,100,150,200,250,500].find(v=>Math.abs(den/v-1)<.06);if(std)den=std;
+ if(!det.scale&&(R.length<2&&!(R.length===1&&[10,20,25,50,75,100,150,200,250,500].some(v=>Math.abs(se/det.u/v-1)<.06))))return'';let den=se/det.u;const std=[10,20,25,50,75,100,150,200,250,500].find(v=>Math.abs(den/v-1)<.06);if(std)den=std;
  const fix=sc=>{det.scale=sc;det.rooms.forEach(d=>d.A=area(d.pts)*sc*sc)};
  if(det.scale){const k=se/det.scale;if(Math.abs(k-1)<.12)return'letta dal disegno e confermata dalle superfici della Legge 10';const was=det.den;det.den=Math.round(den);fix(std?std*det.u:se);return`ricavata dalle superfici della Legge 10 (sul disegno c'è scritto 1:${was}, ma le misure non tornano)`}
  det.den=Math.round(den);fix(std?std*det.u:se);return'ricavata dalle superfici della Legge 10 (sul disegno non è scritta)'}
